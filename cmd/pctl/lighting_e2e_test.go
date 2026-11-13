@@ -27,6 +27,11 @@ func lightingDevice(t *testing.T, state string) (*deviceLog, string) {
 	t.Helper()
 	log := &deviceLog{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The bulb is discovered through /events, which is not a light command.
+		if r.URL.Path == "/events" {
+			_, _ = w.Write([]byte("event: state\ndata: {\"id\":\"light-kauf_bulb\"}\n\n"))
+			return
+		}
 		log.mutex.Lock()
 		log.requests = append(log.requests, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
 		log.mutex.Unlock()

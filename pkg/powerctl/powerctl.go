@@ -258,6 +258,14 @@ func sortedKeys[V any](entries map[string]V) []string {
 }
 
 func locationOf(spec config.ControllerSpec, channel string) string {
+	// A driver may leave the channel empty when the device has one entity it
+	// finds itself, so there is nothing to append.
+	if channel == "" {
+		if spec.Inline {
+			return fmt.Sprintf("%s@%s", spec.Type, spec.Address)
+		}
+		return spec.Name
+	}
 	if spec.Inline {
 		return fmt.Sprintf("%s@%s/%s", spec.Type, spec.Address, channel)
 	}

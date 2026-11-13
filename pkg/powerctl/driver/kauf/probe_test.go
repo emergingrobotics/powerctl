@@ -7,16 +7,19 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/driver/kauf"
 )
 
+// probeServer answers /events with the given status and body; a body that
+// never ends is modelled by the held variant below.
 func probeServer(t *testing.T, status int, body string) string {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/light/kauf_bulb" {
+		if r.URL.Path != "/events" {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -27,11 +30,13 @@ func probeServer(t *testing.T, status int, body string) string {
 	return strings.TrimPrefix(server.URL, "http://")
 }
 
+const otherEsphomeEvents = "event: ping\ndata: {\"title\":\"Other\"}\n\nevent: state\ndata: {\"id\":\"light-other\"}\n\n"
+
 func TestKaufProbe(t *testing.T) {
 	var prober powerctl.Prober = kauf.Driver{}
 
 	t.Run("recognized", func(t *testing.T) {
-		address := probeServer(t, 200, `{"id":"light-kauf_bulb","state":"ON"}`)
+		address := probeServer(t, 200, realEvents)
 		result, err := prober.Probe(context.Background(), http.DefaultClient, address)
 		if err != nil {
 			t.Fatal(err)
@@ -39,7 +44,7 @@ func TestKaufProbe(t *testing.T) {
 		if result.Type != "kauf" {
 			t.Fatalf("result = %+v", result)
 		}
-		for _, want := range []string{"type: kauf", "address: " + address} {
+		for _, want := range []string{"type: kauf", "address: " + address, "kauf_bulb_59629d"} {
 			if !strings.Contains(result.Snippet, want) {
 				t.Errorf("snippet lacks %q:\n%s", want, result.Snippet)
 			}
@@ -53,12 +58,33 @@ func TestKaufProbe(t *testing.T) {
 		}
 	})
 
+	t.Run("old firmware recognized", func(t *testing.T) {
+		address := probeServer(t, 200, oldFirmwareEvents)
+		if _, err := prober.Probe(context.Background(), http.DefaultClient, address); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("endless stream without a kauf light returns within the attempt timeout", func(t *testing.T) {
+		_, address := newEventsBulb(t, otherEsphomeEvents, true)
+		attempt, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		started := time.Now()
+		_, err := prober.Probe(attempt, http.DefaultClient, address)
+		if !errors.Is(err, powerctl.ErrNotRecognized) {
+			t.Fatalf("err = %v, want ErrNotRecognized", err)
+		}
+		if elapsed := time.Since(started); elapsed > 3*time.Second {
+			t.Errorf("probe took %s", elapsed)
+		}
+	})
+
 	t.Run("not a kauf bulb", func(t *testing.T) {
 		cases := map[string][2]any{
 			"not found":    {404, ""},
 			"html":         {200, "<html></html>"},
-			"other entity": {200, `{"id":"light-other"}`},
-			"no id":        {200, `{"state":"ON"}`},
+			"other entity": {200, otherEsphomeEvents},
+			"no id":        {200, "data: {\"state\":\"ON\"}\n\n"},
 			"unauthorized": {401, ""},
 		}
 		for label, response := range cases {

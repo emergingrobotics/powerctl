@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
@@ -20,9 +21,6 @@ import (
 
 const (
 	TypeName = "kauf"
-
-	// DefaultEntity is the light entity of the stock KAUF firmware.
-	DefaultEntity = "kauf_bulb"
 
 	schemeObjectID = "object_id"
 	schemeName     = "name"
@@ -71,9 +69,12 @@ func (Driver) ValidateController(spec config.ControllerSpec) error {
 	return fmt.Errorf("controller %q: url_scheme %q is not one of %s, %s", spec.Name, spec.URLScheme, schemeObjectID, schemeName)
 }
 
-func (Driver) NormalizeChannel(_ config.ControllerSpec, channel string) (string, error) {
-	if channel == "" {
-		return DefaultEntity, nil
+// NormalizeChannel keeps an empty channel empty: the light entity is then
+// discovered from the bulb. Discovery yields an object id, so the name scheme
+// needs the entity name spelled out.
+func (Driver) NormalizeChannel(spec config.ControllerSpec, channel string) (string, error) {
+	if channel == "" && spec.URLScheme == schemeName {
+		return "", fmt.Errorf("controller %q: url_scheme name requires channel to hold the entity name", spec.Name)
 	}
 	return channel, nil
 }
@@ -101,6 +102,11 @@ type Controller struct {
 	httpClient  *http.Client
 	urlScheme   string
 	transition  time.Duration
+
+	// mutex guards discovered, the entity found through /events when no
+	// channel is configured.
+	mutex      sync.Mutex
+	discovered string
 }
 
 type Option func(*Controller)
@@ -155,9 +161,6 @@ func New(address string, options ...Option) *Controller {
 }
 
 func (c *Controller) Endpoint(channel string) (powerctl.Endpoint, error) {
-	if channel == "" {
-		channel = DefaultEntity
-	}
 	return &endpoint{controller: c, entity: channel}, nil
 }
 
@@ -184,9 +187,14 @@ func (c *Controller) authorize(request *http.Request) error {
 	return nil
 }
 
-// send issues one request against a light entity. ESPHome serves plain HTTP on
+// send issues one request against a light entity; an empty entity is
+// discovered first. ESPHome serves plain HTTP on
 // the LAN, so the scheme is always http. A nil target ignores the body.
 func (c *Controller) send(ctx context.Context, method, entity, action, rawQuery string, target any) error {
+	entity, err := c.resolveEntity(ctx, entity)
+	if err != nil {
+		return err
+	}
 	escapedEntity := url.PathEscape(entity)
 	path, escapedPath := "/light/"+entity, "/light/"+escapedEntity
 	if action != "" {
@@ -270,13 +278,17 @@ func (e *endpoint) State(ctx context.Context) (powerctl.State, error) {
 	if err := e.controller.send(ctx, http.MethodGet, e.entity, "", "", &reported); err != nil {
 		return powerctl.State{}, err
 	}
+	entity, err := e.controller.resolveEntity(ctx, e.entity)
+	if err != nil {
+		return powerctl.State{}, err
+	}
 	state := powerctl.State{}
 	switch {
 	case strings.EqualFold(reported.State, "ON"):
 		state.On = true
 	case strings.EqualFold(reported.State, "OFF"):
 	default:
-		return powerctl.State{}, fmt.Errorf("kauf %s: light %q reports state %q, want ON or OFF", e.controller.address, e.entity, reported.State)
+		return powerctl.State{}, fmt.Errorf("kauf %s: light %q reports state %q, want ON or OFF", e.controller.address, entity, reported.State)
 	}
 	if reported.Brightness != nil {
 		percent := int(math.Round(*reported.Brightness * maxPercent / maxRawBrightness))
@@ -297,7 +309,11 @@ func (e *endpoint) State(ctx context.Context) (powerctl.State, error) {
 
 // Check requires every configured light entity to answer a GET with 200.
 func (c *Controller) Check(ctx context.Context, channels []string) error {
-	for _, entity := range channels {
+	for _, channel := range channels {
+		entity, err := c.resolveEntity(ctx, channel)
+		if err != nil {
+			return err
+		}
 		if err := c.send(ctx, http.MethodGet, entity, "", "", nil); err != nil {
 			return fmt.Errorf("entity %q: %w", entity, err)
 		}

@@ -87,6 +87,8 @@ make run-tests    # full race-enabled suite
 
    Probe tries Shelly, then Tasmota, then KAUF, then Netgear. Tasmota is recognized by a `401` on `/cm`, so any device that password-protects that path, including a KAUF bulb or other ESPHome device with web auth enabled, is reported as Tasmota; check the snippet before using it. If nothing answers at all, probe says `unreachable` and shows the connection error.
 
+   KAUF bulbs need no `channel`: pctl finds the light entity (for example `kauf_bulb_595cba`) by reading the bulb's ESPHome `/events` stream on first use. Set `channel` only for a custom ESPHome config, or when using `url_scheme: name` (which requires it). Probe recognizes a KAUF bulb the same way.
+
 3. Export the credentials your config names (see [Credentials](#credentials)):
 
    ```sh
