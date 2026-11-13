@@ -145,6 +145,19 @@ func ParseLevel(word string) (Level, error) {
 	return Level{Percent: percent, Relative: relative}, nil
 }
 
+// looksLikeRawColor is true for any well-formed raw color, in range or not,
+// so a vocabulary name can never shadow a raw value.
+func looksLikeRawColor(word string) bool {
+	text := strings.ToLower(strings.TrimSpace(word))
+	return hexPattern.MatchString(text) || rgbPattern.MatchString(text) ||
+		hsbPattern.MatchString(text) || kelvinFormat.MatchString(text)
+}
+
+// looksLikeRawLevel is true for any well-formed raw level, in range or not.
+func looksLikeRawLevel(word string) bool {
+	return levelFormat.MatchString(strings.TrimSpace(word))
+}
+
 // KelvinToMireds converts a color temperature to mireds, the unit lighting devices use.
 func KelvinToMireds(kelvin int) int {
 	return int(math.Round(megaScale / float64(kelvin)))

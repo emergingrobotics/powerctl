@@ -1,7 +1,6 @@
 package powerctl_test
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,7 +60,9 @@ func TestThingsSortedAndGroupRejected(t *testing.T) {
 }
 
 func TestEndpointCachesControllerAndBuildsEnv(t *testing.T) {
-	manager, recorder := newFakeManager(t, powerctl.WithCacheDir(t.TempDir()))
+	cacheDir := t.TempDir()
+	clock := &powerctltest.Clock{}
+	manager, recorder := newFakeManager(t, powerctl.WithCacheDir(cacheDir), powerctl.WithClock(clock))
 	first, err := manager.Endpoint("xt5i")
 	if err != nil {
 		t.Fatal(err)
@@ -72,9 +73,21 @@ func TestEndpointCachesControllerAndBuildsEnv(t *testing.T) {
 	if err := first.SetPower(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	calls := recorder.Calls()
-	if len(calls) != 1 || calls[0].Controller != "tswitch1" || calls[0].Channel != "2" {
-		t.Errorf("calls = %v", calls)
+	if opens := recorder.Opens("tswitch1"); opens != 1 {
+		t.Errorf("tswitch1 opened %d times, want 1", opens)
+	}
+	driverEnv := recorder.LastDriverEnv("tswitch1")
+	if driverEnv.CacheDir != filepath.Join(cacheDir, "fake") {
+		t.Errorf("CacheDir = %q", driverEnv.CacheDir)
+	}
+	if driverEnv.Transition != manager.Config().Defaults.Transition {
+		t.Errorf("Transition = %v", driverEnv.Transition)
+	}
+	if driverEnv.Clock != powerctl.Clock(clock) {
+		t.Error("clock is not the Manager's clock")
+	}
+	if driverEnv.HTTPClient == nil || driverEnv.Logger == nil {
+		t.Error("missing HTTP client or logger")
 	}
 }
 
@@ -118,6 +131,9 @@ func TestNewRejects(t *testing.T) {
 			c.Things["hd225"] = thing
 		}, "same channel"},
 		{"color raw value", func(c *config.Config) { c.Colors["#fff"] = config.ColorSpec{Kelvin: 3000} }, "raw value"},
+		{"level named zero", func(c *config.Config) { c.Levels["0"] = 40 }, "raw value"},
+		{"level named 101", func(c *config.Config) { c.Levels["101"] = 40 }, "raw value"},
+		{"color named out-of-range kelvin", func(c *config.Config) { c.Colors["20000k"] = config.ColorSpec{Kelvin: 3000} }, "raw value"},
 		{"level raw value", func(c *config.Config) { c.Levels["40%"] = 40 }, "raw value"},
 		{"color and level", func(c *config.Config) {
 			c.Colors["soft"] = config.ColorSpec{Kelvin: 3000}
@@ -185,14 +201,14 @@ func TestBuiltinActionNamesParse(t *testing.T) {
 	}
 }
 
-func TestDefaultCacheDirIsLazy(t *testing.T) {
-	cacheHome := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheHome)
-	manager, _ := newFakeManager(t)
+func TestDefaultCacheDirUnavailableIsNotAnError(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "")
+	manager, recorder := newFakeManager(t)
 	if _, err := manager.Endpoint("xt5i"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(cacheHome, "pctl")); err == nil {
-		t.Error("Endpoint created the cache directory; drivers own that")
+	if got := recorder.LastDriverEnv("tswitch1").CacheDir; got != "" {
+		t.Errorf("CacheDir = %q, want empty", got)
 	}
 }

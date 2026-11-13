@@ -34,6 +34,8 @@ type Recorder struct {
 	blocked       map[channelKey]bool
 	inFlight      map[string]int
 	maxConcurrent map[string]int
+	opens         map[string]int
+	lastDriverEnv map[string]powerctl.DriverEnv
 }
 
 func NewRecorder() *Recorder {
@@ -43,7 +45,30 @@ func NewRecorder() *Recorder {
 		blocked:       map[channelKey]bool{},
 		inFlight:      map[string]int{},
 		maxConcurrent: map[string]int{},
+		opens:         map[string]int{},
+		lastDriverEnv: map[string]powerctl.DriverEnv{},
 	}
+}
+
+// Opens is how many times the controller was opened.
+func (r *Recorder) Opens(controller string) int {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return r.opens[controller]
+}
+
+// LastDriverEnv is the DriverEnv the controller was most recently opened with.
+func (r *Recorder) LastDriverEnv(controller string) powerctl.DriverEnv {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return r.lastDriverEnv[controller]
+}
+
+func (r *Recorder) recordOpen(controller string, driverEnv powerctl.DriverEnv) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	r.opens[controller]++
+	r.lastDriverEnv[controller] = driverEnv
 }
 
 func (r *Recorder) Calls() []Call {
@@ -184,6 +209,7 @@ func (d *Driver) Capabilities(spec config.ControllerSpec, _ string) powerctl.Cap
 }
 
 func (d *Driver) Open(spec config.ControllerSpec, env powerctl.DriverEnv) (powerctl.Controller, error) {
+	d.recorder.recordOpen(spec.Name, env)
 	base := fakeController{driver: d, name: spec.Name, credentials: env.Credentials}
 	if d.batching {
 		return &batchingController{base}, nil

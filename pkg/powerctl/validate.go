@@ -75,7 +75,7 @@ func buildVocabulary(cfg *config.Config) (Vocabulary, []error) {
 	vocabulary := Vocabulary{Colors: map[string]Color{}, Levels: map[string]int{}}
 
 	for _, name := range sortedKeys(cfg.Colors) {
-		if _, err := ParseColor(name); err == nil {
+		if looksLikeRawColor(name) {
 			problems = append(problems, fmt.Errorf("color name %q looks like a raw value", name))
 			continue
 		}
@@ -87,7 +87,7 @@ func buildVocabulary(cfg *config.Config) (Vocabulary, []error) {
 		vocabulary.Colors[name] = color
 	}
 	for _, name := range sortedKeys(cfg.Levels) {
-		if _, err := ParseLevel(name); err == nil {
+		if looksLikeRawLevel(name) {
 			problems = append(problems, fmt.Errorf("level name %q looks like a raw value", name))
 			continue
 		}
