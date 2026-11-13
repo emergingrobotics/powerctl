@@ -213,6 +213,7 @@ func (m *Manager) driverEnv(spec config.ControllerSpec) DriverEnv {
 		Clock:       m.clock,
 		Transition:  m.cfg.Defaults.Transition,
 		CacheDir:    m.driverCacheDir(spec.Type),
+		Timeout:     m.timeout,
 	}
 }
 

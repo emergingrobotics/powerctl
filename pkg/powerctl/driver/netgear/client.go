@@ -27,8 +27,9 @@ type poeClient interface {
 type probeClientFactory func(address string, timeout time.Duration) (poeClient, error)
 
 // clientFactory builds a client for one switch. Real factories do network
-// model detection, so callers must invoke it lazily.
-type clientFactory func(address, cacheDir string) (poeClient, error)
+// model detection, so callers must invoke it lazily. go-netgear's detection
+// takes no context, so timeout is the only bound on it.
+type clientFactory func(address, cacheDir string, timeout time.Duration) (poeClient, error)
 
 // libraryClient adapts *gonetgear.Client to poeClient.
 type libraryClient struct {
@@ -37,11 +38,15 @@ type libraryClient struct {
 
 // newLibraryClient turns off go-netgear's own password lookup so credentials
 // only ever come from the variable named in config.
-func newLibraryClient(address, cacheDir string) (poeClient, error) {
-	client, err := gonetgear.NewClient(address,
+func newLibraryClient(address, cacheDir string, timeout time.Duration) (poeClient, error) {
+	options := []gonetgear.ClientOption{
 		gonetgear.WithTokenCache(cacheDir),
 		gonetgear.WithEnvironmentAuth(false),
-	)
+	}
+	if timeout > 0 {
+		options = append(options, gonetgear.WithTimeout(timeout))
+	}
+	client, err := gonetgear.NewClient(address, options...)
 	if err != nil {
 		return nil, err
 	}

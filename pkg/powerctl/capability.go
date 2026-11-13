@@ -142,6 +142,10 @@ type DriverEnv struct {
 	Clock       Clock
 	Transition  time.Duration
 	CacheDir    string
+	// Timeout is the Manager's per-operation timeout, for drivers whose
+	// client library does network I/O outside any context, such as at
+	// construction.
+	Timeout time.Duration
 }
 
 type Driver interface {

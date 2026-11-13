@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
@@ -67,7 +68,8 @@ func TestThingsSortedAndGroupRejected(t *testing.T) {
 func TestEndpointCachesControllerAndBuildsEnv(t *testing.T) {
 	cacheDir := t.TempDir()
 	clock := &powerctltest.Clock{}
-	manager, recorder := newFakeManager(t, powerctl.WithCacheDir(cacheDir), powerctl.WithClock(clock))
+	const operationTimeout = 3 * time.Second
+	manager, recorder := newFakeManager(t, powerctl.WithCacheDir(cacheDir), powerctl.WithClock(clock), powerctl.WithTimeout(operationTimeout))
 	first, err := manager.Endpoint("xt5i")
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +89,9 @@ func TestEndpointCachesControllerAndBuildsEnv(t *testing.T) {
 	}
 	if driverEnv.Transition != manager.Config().Defaults.Transition {
 		t.Errorf("Transition = %v", driverEnv.Transition)
+	}
+	if driverEnv.Timeout != operationTimeout {
+		t.Errorf("Timeout = %v, want %v", driverEnv.Timeout, operationTimeout)
 	}
 	if driverEnv.Clock != powerctl.Clock(clock) {
 		t.Error("clock is not the Manager's clock")

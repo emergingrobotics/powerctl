@@ -83,6 +83,7 @@ func (d Driver) Open(spec config.ControllerSpec, driverEnv powerctl.DriverEnv) (
 	return &Controller{
 		address:     spec.Address,
 		cacheDir:    driverEnv.CacheDir,
+		timeout:     driverEnv.Timeout,
 		credentials: driverEnv.Credentials,
 		clock:       clock,
 		factory:     d.clientFactory(),
@@ -103,6 +104,7 @@ func parseChannel(channel string) (int, error) {
 type Controller struct {
 	address     string
 	cacheDir    string
+	timeout     time.Duration
 	credentials credentials.Credentials
 	clock       powerctl.Clock
 	factory     clientFactory
@@ -120,7 +122,11 @@ func (c *Controller) Endpoint(channel string) (powerctl.Endpoint, error) {
 }
 
 // SetPowerMany switches every channel with one UpdatePorts call, so the
-// outcome is the same for all of them.
+// outcome is the same for all of them, and a switch that cannot be reached
+// costs one client construction for the whole batch rather than one per port.
+// Single-port operations each retry construction: they are serialized by the
+// controller lock and each bounded by the timeout, and caching a failure would
+// keep a long-lived Manager from recovering once the switch is back.
 func (c *Controller) SetPowerMany(ctx context.Context, channels []string, on bool) map[string]error {
 	results := make(map[string]error, len(channels))
 	updates := make([]gonetgear.POEPortUpdate, 0, len(channels))
@@ -183,7 +189,10 @@ func (c *Controller) readyClient(ctx context.Context) (poeClient, error) {
 		return nil, fmt.Errorf("netgear %s: password_env is not configured", c.address)
 	}
 	if c.client == nil {
-		client, err := c.factory(c.address, c.cacheDir)
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("netgear %s: connect: %w", c.address, err)
+		}
+		client, err := c.factory(c.address, c.cacheDir, c.timeout)
 		if err != nil {
 			return nil, fmt.Errorf("netgear %s: connect: %w", c.address, err)
 		}

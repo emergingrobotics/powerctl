@@ -102,17 +102,23 @@ func (c *fakeClock) Sleep(_ context.Context, d time.Duration) error {
 type harness struct {
 	client       *fakeClient
 	factoryCalls int
+	factoryErr   error
 	clock        *fakeClock
 	controller   powerctl.Controller
 }
 
+const harnessTimeout = 7 * time.Second
+
 func newHarness(t *testing.T, lookup credentials.LookupFunc) *harness {
 	t.Helper()
 	h := &harness{client: &fakeClient{failures: map[string][]error{}}, clock: &fakeClock{}}
-	factory := func(address, cacheDir string) (poeClient, error) {
+	factory := func(address, cacheDir string, timeout time.Duration) (poeClient, error) {
 		h.factoryCalls++
-		if address != "10.0.0.2" || cacheDir != "/cache" {
-			t.Errorf("factory(%q, %q)", address, cacheDir)
+		if address != "10.0.0.2" || cacheDir != "/cache" || timeout != harnessTimeout {
+			t.Errorf("factory(%q, %q, %s)", address, cacheDir, timeout)
+		}
+		if h.factoryErr != nil {
+			return nil, h.factoryErr
 		}
 		return h.client, nil
 	}
@@ -121,6 +127,7 @@ func newHarness(t *testing.T, lookup credentials.LookupFunc) *harness {
 		Credentials: credentials.New("", "SW_PASSWORD", lookup),
 		Clock:       h.clock,
 		CacheDir:    "/cache",
+		Timeout:     harnessTimeout,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -331,6 +338,20 @@ func TestNetgearOperations(t *testing.T) {
 			update := h.client.updates[0][index]
 			if update.PortID != port || update.Enabled == nil || !*update.Enabled {
 				t.Errorf("update %d = %+v", index, update)
+			}
+		}
+	})
+
+	t.Run("batch construction failure builds the client once", func(t *testing.T) {
+		h := newHarness(t, passwordLookup)
+		h.factoryErr = errors.New("no route to host")
+		results := h.controller.(powerctl.PowerBatcher).SetPowerMany(ctx, []string{"2", "3", "4"}, false)
+		if h.factoryCalls != 1 {
+			t.Errorf("factory called %d times, want 1", h.factoryCalls)
+		}
+		for _, channel := range []string{"2", "3", "4"} {
+			if err := results[channel]; err == nil || !strings.Contains(err.Error(), "no route to host") {
+				t.Errorf("result %s = %v, want the construction error", channel, err)
 			}
 		}
 	})
