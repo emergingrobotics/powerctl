@@ -537,3 +537,34 @@ func TestKaufDiscovery(t *testing.T) {
 		}
 	})
 }
+
+func TestKaufDiscoveryEdgeStreams(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("split data frame is reassembled", func(t *testing.T) {
+		bulb, address := newEventsBulb(t, "event: state\ndata: {\"name_id\":\"light/Kauf Bulb\",\ndata: \"id\":\"light-kauf_bulb_ab12\"}\n\n", true)
+		if err := endpointOf(t, kauf.New(address), "").SetPower(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := bulb.others(); len(got) != 1 || got[0] != "POST /light/kauf_bulb_ab12/turn_on" {
+			t.Errorf("requests = %v", got)
+		}
+	})
+
+	t.Run("stream past the byte cap asks for channel", func(t *testing.T) {
+		filler := strings.Repeat("event: state\ndata: {\"id\":\"light-warm_rgb\"}\n\n", 8000)
+		_, address := newEventsBulb(t, filler, false)
+		err := endpointOf(t, kauf.New(address), "").SetPower(ctx, true)
+		if err == nil || !strings.Contains(err.Error(), "set channel") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+
+	t.Run("single oversize line asks for channel", func(t *testing.T) {
+		_, address := newEventsBulb(t, "data: "+strings.Repeat("x", 70<<10)+"\n", false)
+		err := endpointOf(t, kauf.New(address), "").SetPower(ctx, true)
+		if err == nil || !strings.Contains(err.Error(), "set channel") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+}

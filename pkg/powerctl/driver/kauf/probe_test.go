@@ -79,6 +79,13 @@ func TestKaufProbe(t *testing.T) {
 		}
 	})
 
+	t.Run("single-line page larger than the line cap is not recognized", func(t *testing.T) {
+		address := probeServer(t, 200, "<html>"+strings.Repeat("x", 70<<10)+"</html>")
+		if _, err := prober.Probe(context.Background(), http.DefaultClient, address); !errors.Is(err, powerctl.ErrNotRecognized) {
+			t.Errorf("err = %v, want ErrNotRecognized", err)
+		}
+	})
+
 	t.Run("not a kauf bulb", func(t *testing.T) {
 		cases := map[string][2]any{
 			"not found":    {404, ""},

@@ -45,6 +45,18 @@ func isKaufLightID(id string) bool {
 	return entity == EntityPrefix || strings.HasPrefix(entity, EntityPrefix+"_")
 }
 
+// lightIDOf extracts the entity id from a state event payload. Other entities
+// and foreign hosts may send non-JSON data; those cannot name a KAUF light.
+func lightIDOf(payload string) (string, bool) {
+	var parsed struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal([]byte(payload), &parsed) != nil {
+		return "", false
+	}
+	return parsed.ID, true
+}
+
 // discoverEntity reads GET /events until the first state event for the main
 // bulb light and returns its object id.
 func (c *Controller) discoverEntity(ctx context.Context) (string, error) {
@@ -72,28 +84,33 @@ func (c *Controller) discoverEntity(ctx context.Context) (string, error) {
 	scanner := bufio.NewScanner(io.LimitReader(response.Body, maxEventStreamBytes))
 	scanner.Buffer(make([]byte, 0, 4096), maxEventLineBytes)
 	event := ""
+	var data []string
+	// An event ends at a blank line; its data lines are joined with "\n" per
+	// the SSE spec, so a payload split over several lines is reassembled.
 	for scanner.Scan() {
 		line := scanner.Text()
 		switch {
 		case line == "":
-			event = ""
+			if event == stateEvent && len(data) > 0 {
+				if id, ok := lightIDOf(strings.Join(data, "\n")); ok && isKaufLightID(id) {
+					return strings.TrimPrefix(id, lightIDPrefix), nil
+				}
+			}
+			event, data = "", nil
 		case strings.HasPrefix(line, "event:"):
 			event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
-		case strings.HasPrefix(line, "data:") && event == stateEvent:
-			var payload struct {
-				ID string `json:"id"`
-			}
-			// Other entities and foreign hosts may send non-JSON data; those
-			// lines cannot name a KAUF light, so they are skipped.
-			if json.Unmarshal([]byte(strings.TrimPrefix(line, "data:")), &payload) != nil {
-				continue
-			}
-			if isKaufLightID(payload.ID) {
-				return strings.TrimPrefix(payload.ID, lightIDPrefix), nil
-			}
+		case strings.HasPrefix(line, "data:"):
+			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
 		}
 	}
-	if err := scanner.Err(); err != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	// A host that is not ESPHome may send a page with an enormous line or
+	// stream past the cap; either says it is not a KAUF bulb, not that the
+	// network failed.
+	err = scanner.Err()
+	if errors.Is(err, bufio.ErrTooLong) || (err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)) {
+		return "", errNoLight
+	}
+	if err != nil {
 		return "", fmt.Errorf("kauf %s: read /events: %w", c.address, err)
 	}
 	return "", errNoLight

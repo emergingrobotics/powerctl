@@ -34,9 +34,9 @@ func probeDevice(t *testing.T, handler http.HandlerFunc) string {
 	return strings.TrimPrefix(server.URL, "http://")
 }
 
-// answering serves body at path and 404 everywhere else.
 const kaufEvents = "event: ping\ndata: {}\n\nevent: state\ndata: {\"id\":\"light-kauf_bulb_59629d\"}\n\n"
 
+// answering serves body at path and 404 everywhere else.
 func answering(path, body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == path {

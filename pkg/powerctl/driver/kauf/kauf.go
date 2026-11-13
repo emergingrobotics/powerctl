@@ -188,8 +188,8 @@ func (c *Controller) authorize(request *http.Request) error {
 }
 
 // send issues one request against a light entity; an empty entity is
-// discovered first. ESPHome serves plain HTTP on
-// the LAN, so the scheme is always http. A nil target ignores the body.
+// discovered first. ESPHome serves plain HTTP on the LAN, so the scheme is
+// always http. A nil target ignores the body.
 func (c *Controller) send(ctx context.Context, method, entity, action, rawQuery string, target any) error {
 	entity, err := c.resolveEntity(ctx, entity)
 	if err != nil {
@@ -274,12 +274,12 @@ type lightState struct {
 }
 
 func (e *endpoint) State(ctx context.Context) (powerctl.State, error) {
-	var reported lightState
-	if err := e.controller.send(ctx, http.MethodGet, e.entity, "", "", &reported); err != nil {
-		return powerctl.State{}, err
-	}
 	entity, err := e.controller.resolveEntity(ctx, e.entity)
 	if err != nil {
+		return powerctl.State{}, err
+	}
+	var reported lightState
+	if err := e.controller.send(ctx, http.MethodGet, entity, "", "", &reported); err != nil {
 		return powerctl.State{}, err
 	}
 	state := powerctl.State{}
