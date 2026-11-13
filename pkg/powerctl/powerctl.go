@@ -13,6 +13,7 @@ import (
 
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/credentials"
+	"github.com/emergingrobotics/powerctl/pkg/powerctl/internal/httpx"
 )
 
 const (
@@ -40,13 +41,16 @@ type Manager struct {
 	vocabulary Vocabulary
 	things     map[string]Thing
 
-	clock       Clock
-	lookup      credentials.LookupFunc
-	httpClient  *http.Client
-	logger      *slog.Logger
-	concurrency int
-	timeout     time.Duration
-	cacheDir    string
+	clock      Clock
+	lookup     credentials.LookupFunc
+	httpClient *http.Client
+	logger     *slog.Logger
+	// loggerSupplied is false for the default discard logger, which must not
+	// cost every request a wrapped transport.
+	loggerSupplied bool
+	concurrency    int
+	timeout        time.Duration
+	cacheDir       string
 
 	controllersMutex sync.Mutex
 	controllers      map[string]Controller
@@ -63,7 +67,12 @@ func WithLookup(lookup credentials.LookupFunc) Option { return func(m *Manager) 
 
 func WithHTTPClient(client *http.Client) Option { return func(m *Manager) { m.httpClient = client } }
 
-func WithLogger(logger *slog.Logger) Option { return func(m *Manager) { m.logger = logger } }
+func WithLogger(logger *slog.Logger) Option {
+	return func(m *Manager) {
+		m.logger = logger
+		m.loggerSupplied = true
+	}
+}
 
 // WithConcurrency panics on a non-positive value because that is a programming error.
 func WithConcurrency(limit int) Option {
@@ -105,6 +114,9 @@ func New(cfg *config.Config, registry *Registry, options ...Option) (*Manager, e
 	for _, option := range options {
 		option(manager)
 	}
+	if manager.loggerSupplied {
+		manager.httpClient = withLoggingTransport(manager.httpClient, manager.logger)
+	}
 
 	problems := validateController(manager)
 	vocabulary, vocabularyProblems := buildVocabulary(cfg)
@@ -121,6 +133,18 @@ func New(cfg *config.Config, registry *Registry, options ...Option) (*Manager, e
 		manager.controllerLocks[name] = &sync.Mutex{}
 	}
 	return manager, nil
+}
+
+// withLoggingTransport returns a shallow copy so a client the caller supplied
+// is never mutated.
+func withLoggingTransport(client *http.Client, logger *slog.Logger) *http.Client {
+	base := client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	wrapped := *client
+	wrapped.Transport = httpx.NewLoggingTransport(base, logger)
+	return &wrapped
 }
 
 func (m *Manager) Config() *config.Config { return m.cfg }

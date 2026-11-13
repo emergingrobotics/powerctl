@@ -1,6 +1,11 @@
 package powerctl_test
 
 import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -210,5 +215,49 @@ func TestDefaultCacheDirUnavailableIsNotAnError(t *testing.T) {
 	}
 	if got := recorder.LastDriverEnv("tswitch1").CacheDir; got != "" {
 		t.Errorf("CacheDir = %q, want empty", got)
+	}
+}
+
+func TestWithLoggerWrapsDriverHTTPClient(t *testing.T) {
+	var buffer bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buffer, nil))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer server.Close()
+	callerClient := &http.Client{}
+	manager, recorder := newFakeManager(t, powerctl.WithLogger(logger), powerctl.WithHTTPClient(callerClient))
+	if _, err := manager.Endpoint("xt5i"); err != nil {
+		t.Fatal(err)
+	}
+	client := recorder.LastDriverEnv("tswitch1").HTTPClient
+	response, err := client.Get(server.URL + "/x?password=s3cret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	logged := buffer.String()
+	if !strings.Contains(logged, "http request") || strings.Contains(logged, "s3cret") {
+		t.Errorf("request not logged or not redacted: %s", logged)
+	}
+	if callerClient.Transport != nil {
+		t.Error("caller-supplied client was mutated")
+	}
+}
+
+type markerTransport struct{}
+
+func (markerTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("marker")
+}
+
+func TestWithoutLoggerDoesNotWrapHTTPClient(t *testing.T) {
+	callerClient := &http.Client{Transport: markerTransport{}}
+	manager, recorder := newFakeManager(t, powerctl.WithHTTPClient(callerClient))
+	if _, err := manager.Endpoint("xt5i"); err != nil {
+		t.Fatal(err)
+	}
+	if got := recorder.LastDriverEnv("tswitch1").HTTPClient; got != callerClient {
+		t.Error("HTTP client was replaced although no logger was supplied")
 	}
 }
