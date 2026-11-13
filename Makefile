@@ -2,6 +2,7 @@
 
 PKG ?= ./...
 RUN ?=
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 # Release binaries are built without cgo; the race detector requires it, so only
 # the test targets enable it.
@@ -20,7 +21,7 @@ help:
 
 build:
 	$(BUILD_ENV) go build ./...
-	@if [ -d cmd/pctl ]; then mkdir -p bin && $(BUILD_ENV) go build -o bin/pctl ./cmd/pctl; fi
+	@if [ -d cmd/pctl ]; then mkdir -p bin && $(BUILD_ENV) go build -ldflags "-X main.version=$(VERSION)" -o bin/pctl ./cmd/pctl; fi
 
 test:
 	$(TEST_ENV) go test -race $(if $(RUN),-run '$(RUN)') $(PKG)
