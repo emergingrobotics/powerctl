@@ -100,10 +100,13 @@ func (p *printer) dryRun(plan *powerctl.Plan) error {
 	value := jsonReport{Results: make([]jsonResult, len(plan.Operations))}
 	for index, operation := range plan.Operations {
 		description := operation.String()
-		switch {
-		case operation.Kind == powerctl.OpSet && !strings.HasPrefix(description, "on "):
-			description = "set " + description
-		case operation.Kind == powerctl.OpStatus:
+		switch operation.Kind {
+		case powerctl.OpSet:
+			// A bare "on" with default_on is an OpSet too but reads as "on 50%".
+			if plan.Action.Kind != powerctl.ActionOn {
+				description = "set " + description
+			}
+		case powerctl.OpStatus:
 			description = "read " + description
 		}
 		line := fmt.Sprintf("%s\twould %s\t%s", operation.Thing.Name, description, operation.Thing.Location)
@@ -135,11 +138,7 @@ func renderReport(r powerctl.Report) (string, jsonReport) {
 	writer := newColumnWriter(&text)
 	value := jsonReport{Results: make([]jsonResult, len(r.Results)), ExitCode: r.ExitCode()}
 	for index, result := range r.Results {
-		detail := result.Operation
-		if result.State != nil {
-			detail = describeState(*result.State)
-		}
-		line := fmt.Sprintf("%s\t%s\t%s", result.Thing, detail, result.Location)
+		line := fmt.Sprintf("%s\t%s\t%s", result.Thing, resultDetail(result), result.Location)
 		entry := jsonResult{
 			Thing:     result.Thing,
 			Location:  result.Location,
@@ -162,6 +161,13 @@ func renderReport(r powerctl.Report) (string, jsonReport) {
 		panic(err)
 	}
 	return text.String(), value
+}
+
+func resultDetail(result powerctl.Result) string {
+	if result.State != nil {
+		return describeState(*result.State)
+	}
+	return result.Operation
 }
 
 func describeState(state powerctl.State) string {

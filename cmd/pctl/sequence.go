@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/emergingrobotics/powerctl/pkg/powerctl"
+	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
+)
+
+// runGroupAction runs a group's named action: plan, authorize once for the
+// whole sequence, then run the steps in order.
+func (a *app) runGroupAction(ctx context.Context, manager *powerctl.Manager, group, action string) int {
+	plan, err := manager.PlanGroupAction(group, action)
+	if err != nil {
+		return reportError(a.env, err)
+	}
+	if a.options.DryRun {
+		if err := a.printer.sequenceDryRun(plan); err != nil {
+			return reportError(a.env, err)
+		}
+		return ExitOK
+	}
+
+	authorization, err := a.authorizeSequence(plan)
+	if err != nil {
+		return reportError(a.env, err)
+	}
+	report, err := manager.RunSequence(ctx, plan, authorization)
+	var refused *powerctl.RefusedError
+	if errors.As(err, &refused) {
+		a.explainSequenceRefusal(refused.Steps)
+		return ExitRefused
+	}
+	if err != nil {
+		return reportError(a.env, err)
+	}
+	if err := a.printer.sequence(report); err != nil {
+		return reportError(a.env, err)
+	}
+	return report.ExitCode()
+}
+
+// authorizeSequence is authorize for a whole sequence. A sequence never stops
+// half-way for protection, so a step only --force can authorize makes the
+// whole thing unpromptable rather than asking about the rest.
+func (a *app) authorizeSequence(plan *powerctl.SequencePlan) (powerctl.Authorization, error) {
+	if a.options.Force {
+		return powerctl.Authorization{Force: true}, nil
+	}
+	var lines []string
+	for _, step := range plan.Protected {
+		if step.Thing.Protect != config.ProtectConfirm {
+			return powerctl.Authorization{}, nil
+		}
+		lines = append(lines, describeProtectedStep(step))
+	}
+	if len(lines) == 0 || !a.env.IsTerminal() {
+		return powerctl.Authorization{}, nil
+	}
+	confirmed, err := confirm(a.env, confirmationPrompt(lines))
+	if err != nil {
+		return powerctl.Authorization{}, err
+	}
+	return powerctl.Authorization{Confirmed: confirmed}, nil
+}
+
+func describeProtectedStep(step powerctl.ProtectedStep) string {
+	return fmt.Sprintf("step %d  %s  %s", step.Index, step.Thing.Name, step.Operation)
+}
+
+func (a *app) explainSequenceRefusal(steps []powerctl.ProtectedStep) {
+	fmt.Fprintln(a.env.Stderr, "pctl: refused, nothing was run. Protected steps:")
+	for _, step := range steps {
+		fmt.Fprintf(a.env.Stderr, "  %s\n", describeProtectedStep(step))
+	}
+	fmt.Fprintln(a.env.Stderr, "pctl: use --force to override")
+}
+
+type jsonStep struct {
+	Step    int          `json:"step"`
+	Target  string       `json:"target"`
+	Action  string       `json:"action"`
+	Delay   string       `json:"delay"`
+	Status  string       `json:"status"`
+	Results []jsonResult `json:"results"`
+}
+
+type jsonSequenceReport struct {
+	Group    string     `json:"group"`
+	Action   string     `json:"action"`
+	Steps    []jsonStep `json:"steps"`
+	ExitCode int        `json:"exit_code"`
+}
+
+// sequence prints the outcome of a group action step by step; --quiet
+// suppresses it.
+func (p *printer) sequence(r powerctl.SequenceReport) error {
+	var text strings.Builder
+	// One writer for all steps keeps the columns aligned down the whole report.
+	writer := newColumnWriter(&text)
+	value := jsonSequenceReport{Group: r.Group, Action: r.Action, Steps: make([]jsonStep, len(r.Steps)), ExitCode: r.ExitCode()}
+	for index, step := range r.Steps {
+		entries := make([]jsonResult, len(step.Results))
+		for position, result := range step.Results {
+			cells := []string{result.Thing, resultDetail(result), "ok"}
+			entries[position] = jsonResult{Thing: result.Thing, Location: result.Location, Operation: result.Operation, Status: string(result.Status)}
+			if result.Status != powerctl.StatusOK {
+				message := strings.ReplaceAll(fmt.Sprint(result.Err), "\n", "; ")
+				cells[2] = fmt.Sprintf("%s: %s", result.Status, message)
+				entries[position].Error = message
+			}
+			if result.State != nil {
+				entries[position].State = toJSONState(*result.State)
+			}
+			writeStepLine(writer, step, position, cells)
+		}
+		if len(step.Results) == 0 {
+			writeStepLine(writer, step, 0, []string{step.Target, step.Action, string(step.Status)})
+		}
+		value.Steps[index] = jsonStep{Step: step.Index, Target: step.Target, Action: step.Action, Delay: step.Delay.String(), Status: string(step.Status), Results: entries}
+	}
+	// A tabwriter over a strings.Builder cannot fail to write.
+	if err := writer.Flush(); err != nil {
+		panic(err)
+	}
+	return p.Result(text.String(), value)
+}
+
+// writeStepLine puts "step N" and the delay on a step's first line only.
+func writeStepLine(writer io.Writer, step powerctl.StepReport, position int, cells []string) {
+	prefix, suffix := "", ""
+	if position == 0 {
+		prefix = fmt.Sprintf("step %d", step.Index)
+		if step.Delay > 0 {
+			suffix = fmt.Sprintf("\t(after %s)", step.Delay)
+		}
+	}
+	fmt.Fprintf(writer, "%s\t%s%s\n", prefix, strings.Join(cells, "\t"), suffix)
+}
+
+// sequenceDryRun prints the steps a plan would run. --quiet does not suppress
+// it, because printing them is the whole point of --dry-run.
+func (p *printer) sequenceDryRun(plan *powerctl.SequencePlan) error {
+	var text strings.Builder
+	writer := newColumnWriter(&text)
+	value := jsonSequenceReport{Group: plan.Group, Action: plan.Action, Steps: make([]jsonStep, len(plan.Steps))}
+	for index, step := range plan.Steps {
+		line := fmt.Sprintf("step %d\twould %s\t%s", index+1, step.Action, step.Target)
+		if step.Delay > 0 {
+			line += fmt.Sprintf("\t(after %s)", step.Delay)
+		}
+		fmt.Fprintln(writer, line)
+		value.Steps[index] = jsonStep{Step: index + 1, Target: step.Target, Action: step.Action, Delay: step.Delay.String(), Status: statusPlanned, Results: []jsonResult{}}
+	}
+	if err := writer.Flush(); err != nil {
+		panic(err)
+	}
+	return p.Query(text.String(), value)
+}

@@ -43,8 +43,13 @@ func (c *Config) Resolve(name string) (Target, error) {
 			return Target{Name: thingName, Kind: TargetThing}, nil
 		}
 	}
-	return Target{}, fmt.Errorf("unknown name %q", name)
+	return Target{}, &UnknownNameError{Name: name}
 }
+
+// UnknownNameError is Resolve's failure: the name is no thing, alias or group.
+type UnknownNameError struct{ Name string }
+
+func (e *UnknownNameError) Error() string { return fmt.Sprintf("unknown name %q", e.Name) }
 
 // FlattenGroup returns the sorted, unique thing names under a group.
 // Unresolvable members are skipped and cycles are cut, because Validate is

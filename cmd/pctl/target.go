@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,19 +11,33 @@ import (
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
 )
 
-// runTarget handles "pctl <target> [action...]". Named group actions are
-// dispatched here once they exist.
+// runTarget handles "pctl <target> [action...]". A group's named action is
+// handed to runGroupAction; everything else is a built-in action.
 func (a *app) runTarget(ctx context.Context, manager *powerctl.Manager, words []string) int {
 	targetWord, actionWords := words[0], words[1:]
 
-	if _, err := manager.Config().Resolve(targetWord); err != nil {
-		return reportError(a.env, unknownTargetError(manager, targetWord))
+	resolved, err := manager.Config().Resolve(targetWord)
+	if err != nil {
+		var unknown *config.UnknownNameError
+		if errors.As(err, &unknown) {
+			return reportError(a.env, unknownTargetError(manager, targetWord))
+		}
+		return reportError(a.env, err)
+	}
+	var groupActionNames []string
+	if resolved.Kind == config.TargetGroup {
+		groupActionNames = sortedKeys(manager.Config().Groups[resolved.Name].Actions)
+		if len(actionWords) == 1 {
+			if name, found := matchGroupAction(groupActionNames, actionWords[0]); found {
+				return a.runGroupAction(ctx, manager, resolved.Name, name)
+			}
+		}
 	}
 	action, err := powerctl.ParseActionWords(actionWords)
 	if err != nil {
 		return reportError(a.env, err)
 	}
-	if err := checkSetWords(manager.Vocabulary(), action); err != nil {
+	if err := checkSetWords(manager.Vocabulary(), action, groupActionNames); err != nil {
 		return reportError(a.env, err)
 	}
 
@@ -74,18 +89,22 @@ func (a *app) authorize(plan *powerctl.Plan) (powerctl.Authorization, error) {
 	if len(promptable) == 0 || !a.env.IsTerminal() {
 		return powerctl.Authorization{}, nil
 	}
-	confirmed, err := confirm(a.env, confirmationPrompt(promptable))
+	lines := make([]string, len(promptable))
+	for index, operation := range promptable {
+		lines[index] = fmt.Sprintf("%s  %s", operation.Thing.Name, operation)
+	}
+	confirmed, err := confirm(a.env, confirmationPrompt(lines))
 	if err != nil {
 		return powerctl.Authorization{}, err
 	}
 	return powerctl.Authorization{Confirmed: confirmed}, nil
 }
 
-func confirmationPrompt(operations []powerctl.Operation) string {
+func confirmationPrompt(lines []string) string {
 	var prompt strings.Builder
 	prompt.WriteString("Protected things:\n")
-	for _, operation := range operations {
-		fmt.Fprintf(&prompt, "  %s  %s\n", operation.Thing.Name, operation)
+	for _, line := range lines {
+		fmt.Fprintf(&prompt, "  %s\n", line)
 	}
 	prompt.WriteString("Proceed? [y/N] ")
 	return prompt.String()
@@ -127,7 +146,9 @@ func targetNames(manager *powerctl.Manager) []string {
 
 // checkSetWords turns a word that is neither a level nor a color into an
 // error carrying suggestions; the library's own error has none.
-func checkSetWords(vocabulary powerctl.Vocabulary, action powerctl.Action) error {
+// extraCandidates are further words worth suggesting for a bare unknown word,
+// such as a group's action names.
+func checkSetWords(vocabulary powerctl.Vocabulary, action powerctl.Action, extraCandidates []string) error {
 	if action.Kind != powerctl.ActionSet {
 		return nil
 	}
@@ -142,6 +163,9 @@ func checkSetWords(vocabulary powerctl.Vocabulary, action powerctl.Action) error
 			}
 			if isColor {
 				candidates = append(candidates, colorNames...)
+			}
+			if isLevel && isColor {
+				candidates = append(candidates, extraCandidates...)
 			}
 			message := fmt.Sprintf("%q is not a known level or color", word)
 			if names := suggest(word, candidates); len(names) > 0 {
@@ -167,6 +191,15 @@ func checkSetWords(vocabulary powerctl.Vocabulary, action powerctl.Action) error
 		}
 	}
 	return nil
+}
+
+func matchGroupAction(actionNames []string, word string) (string, bool) {
+	for _, name := range actionNames {
+		if strings.EqualFold(name, word) {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 func sortedKeys[V any](entries map[string]V) []string {
