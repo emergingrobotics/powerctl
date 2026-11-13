@@ -1,0 +1,91 @@
+version: 1
+
+groups_file: groups.yaml   # optional; see 5.1 for the full resolution order
+
+defaults:
+  timeout: 5s
+  transition: 0s          # bulb fade time when the backend supports it
+  protect: never          # default protect mode for things that do not set one (Section 6.6)
+
+controllers:
+  tswitch1:
+    type: netgear
+    address: 192.168.1.10
+    password_env: NETGEAR_PASSWORD_TSWITCH1   # names the variable; the secret itself is never in this file
+
+  tswitch16:
+    type: netgear
+    address: tswitch16.lab
+    password_env: NETGEAR_PASSWORD_TSWITCH16
+
+  shelly-dgx2:
+    type: shelly
+    address: 192.168.1.41
+    generation: auto       # auto | 1 | 2 ; auto probes /shelly
+    username_env: SHELLY_DGX2_USER
+    password_env: SHELLY_DGX2_PASSWORD
+
+  pro4pm-rack:
+    type: shelly
+    address: 192.168.1.42
+
+  sonoff-bench:
+    type: tasmota
+    address: 192.168.1.50
+
+things:
+  xt5i:
+    description: "BrightSign XT5 on the bench"
+    controller: tswitch1
+    channel: 2                 # PoE port
+    aliases: [xt5, bench-xt]
+
+  hd225:
+    controller: tswitch1
+    channel: 3
+
+  ls445:
+    controller: tswitch16
+    channel: 11
+
+  dgx2:
+    description: "DGX2 server, hard power via Shelly"
+    controller: shelly-dgx2
+    channel: 0
+    protect: confirm           # off/cycle: prompt on a TTY; scripts need --force
+
+  rack-fan:
+    controller: pro4pm-rack
+    channel: 2
+
+  bench-strip:
+    controller: sonoff-bench
+    channel: 1                 # Tasmota Power1
+
+  desk-lamp:
+    type: kauf                 # inline controller
+    address: 192.168.1.60
+    channel: kauf_bulb         # ESPHome light entity id (default kauf_bulb)
+    default_on:                # optional: state applied by a bare "on"
+      level: half
+      color: warm
+
+  shelf-light:
+    type: tasmota              # inline controller: a Tasmota bulb
+    address: 192.168.1.61
+    capabilities: [power, brightness, color, ct]   # Tasmota: declared, default [power]
+
+colors:
+  red:          { rgb: "#ff0000" }
+  green:        { rgb: "#00ff00" }
+  blue:         { rgb: "#0000ff" }
+  brand-purple: { rgb: "#6b2c91" }
+  warm:         { kelvin: 2700 }
+  neutral:      { kelvin: 4000 }
+  daylight:     { kelvin: 6500 }
+
+levels:
+  off-ish: 1
+  dim:     10
+  half:    50
+  full:    100
