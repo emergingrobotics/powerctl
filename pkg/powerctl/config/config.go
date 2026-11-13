@@ -74,8 +74,32 @@ type ColorSpec struct {
 	Kelvin int
 }
 
-// Group is defined by the groups loader.
-type Group struct{}
+// Group is a named set of members with optional named action sequences.
+type Group struct {
+	Name        string
+	Description string
+	Members     []string
+	Actions     map[string]GroupAction
+}
 
-// Paths records which files were loaded. It is filled by the groups loader.
-type Paths struct{}
+// GroupAction is an ordered sequence of steps run by "pctl <group> <name>".
+type GroupAction struct {
+	Name  string
+	Steps []Step
+}
+
+// Step applies Action to Target after waiting Delay.
+type Step struct {
+	Target      string
+	Action      string
+	Delay       time.Duration
+	StopOnError bool
+}
+
+// Paths records which files were used. Groups is empty when no groups file
+// was found.
+type Paths struct {
+	Config       string
+	Groups       string
+	SystemGroups string
+}
