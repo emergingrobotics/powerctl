@@ -323,6 +323,16 @@ func TestNetgearOperations(t *testing.T) {
 		}
 	})
 
+	t.Run("timed cycle re-enable failure says the port was left disabled", func(t *testing.T) {
+		h := newHarness(t, passwordLookup)
+		h.client.authenticated = true
+		h.client.failures["EnablePort(2)"] = []error{errors.New("boom")}
+		err := endpointOf(t, h.controller, "2").(powerctl.Cycler).Cycle(ctx, 3*time.Second)
+		if err == nil || !strings.Contains(err.Error(), "left disabled") || !strings.Contains(err.Error(), "boom") {
+			t.Errorf("error = %v, want it to say port 2 was left disabled", err)
+		}
+	})
+
 	t.Run("batch", func(t *testing.T) {
 		h := newHarness(t, passwordLookup)
 		h.client.authenticated = true

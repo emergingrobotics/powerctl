@@ -260,9 +260,18 @@ func (e *endpoint) Cycle(ctx context.Context, offFor time.Duration) error {
 		return err
 	}
 	if err := e.controller.clock.Sleep(ctx, offFor); err != nil {
-		return err
+		return e.leftDisabled(err)
 	}
-	return e.SetPower(ctx, true)
+	if err := e.SetPower(ctx, true); err != nil {
+		return e.leftDisabled(err)
+	}
+	return nil
+}
+
+// leftDisabled marks a cycle that stopped after disabling the port, so the
+// user knows the device behind it is still unpowered.
+func (e *endpoint) leftDisabled(err error) error {
+	return fmt.Errorf("cycle port %d: port left disabled: %w", e.port, err)
 }
 
 // Check logs in if needed, then requires AllStatus to list every port. The
