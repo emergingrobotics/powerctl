@@ -22,7 +22,7 @@ const literalCredentialsMessage = "literal credentials are not allowed; name an 
 type rawConfig struct {
 	Version     int                      `yaml:"version"`
 	GroupsFile  string                   `yaml:"groups_file"`
-	Groups      yaml.Node               `yaml:"groups"`
+	Groups      yaml.Node                `yaml:"groups"`
 	Defaults    rawDefaults              `yaml:"defaults"`
 	Controllers map[string]rawController `yaml:"controllers"`
 	Things      map[string]rawThing      `yaml:"things"`
@@ -37,13 +37,13 @@ type rawDefaults struct {
 }
 
 type rawController struct {
-	Type         string     `yaml:"type"`
-	Address      string     `yaml:"address"`
-	Generation   string     `yaml:"generation"`
-	UsernameEnv  string     `yaml:"username_env"`
-	PasswordEnv  string     `yaml:"password_env"`
-	URLScheme    string     `yaml:"url_scheme"`
-	Capabilities []string   `yaml:"capabilities"`
+	Type         string    `yaml:"type"`
+	Address      string    `yaml:"address"`
+	Generation   string    `yaml:"generation"`
+	UsernameEnv  string    `yaml:"username_env"`
+	PasswordEnv  string    `yaml:"password_env"`
+	URLScheme    string    `yaml:"url_scheme"`
+	Capabilities []string  `yaml:"capabilities"`
 	Username     yaml.Node `yaml:"username"`
 	Password     yaml.Node `yaml:"password"`
 }
@@ -51,7 +51,7 @@ type rawController struct {
 type rawThing struct {
 	Description string     `yaml:"description"`
 	Controller  string     `yaml:"controller"`
-	Channel     yaml.Node `yaml:"channel"`
+	Channel     yaml.Node  `yaml:"channel"`
 	Aliases     []string   `yaml:"aliases"`
 	Protect     string     `yaml:"protect"`
 	DefaultOn   *DefaultOn `yaml:"default_on"`
