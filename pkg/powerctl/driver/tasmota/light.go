@@ -81,14 +81,29 @@ func (e *endpoint) bulbState(ctx context.Context) (powerctl.State, error) {
 		brightness := int(percent)
 		state.Brightness = &brightness
 	}
+	reportKelvin := capabilities.Has(powerctl.CapColorTemp)
 	if raw, found := response["Color"]; found && capabilities.Has(powerctl.CapColor) {
 		color, err := e.parseColor(raw, cmnd)
 		if err != nil {
 			return powerctl.State{}, err
 		}
-		state.Color = &color
+		reportColor := true
+		if reportKelvin {
+			white := 0.0
+			if rawWhite, found := response["White"]; found {
+				number, isNumber := rawWhite.(float64)
+				if !isNumber {
+					return powerctl.State{}, fmt.Errorf("tasmota %s: %q White is %v, want a number", e.controller.address, cmnd, rawWhite)
+				}
+				white = number
+			}
+			reportColor, reportKelvin = activeMode(raw.(string), color, white)
+		}
+		if reportColor {
+			state.Color = &color
+		}
 	}
-	if raw, found := response["CT"]; found && capabilities.Has(powerctl.CapColorTemp) {
+	if raw, found := response["CT"]; found && reportKelvin {
 		mireds, isNumber := raw.(float64)
 		if !isNumber || mireds < 1 {
 			return powerctl.State{}, fmt.Errorf("tasmota %s: %q CT is %v, want a positive number", e.controller.address, cmnd, raw)
@@ -97,6 +112,23 @@ func (e *endpoint) bulbState(ctx context.Context) (powerctl.State, error) {
 		state.Kelvin = &kelvin
 	}
 	return state, nil
+}
+
+// activeMode decides which of color and color temperature a bulb that has
+// both is showing. Tasmota's State reports Color and CT together and has no
+// color-mode field, so the mode is inferred from the channels: white channels
+// lit with the RGB part dark (Color longer than RGB, RGB "000000"), or a
+// White value above zero, mean white mode and CT applies; otherwise a lit RGB
+// part means color mode. With every channel dark neither is meaningful.
+func activeMode(colorHex string, color powerctl.RGB, white float64) (reportColor, reportKelvin bool) {
+	rgbDark := color == powerctl.RGB{}
+	switch {
+	case len(colorHex) > colorHexDigits && rgbDark, white > 0:
+		return false, true
+	case !rgbDark:
+		return true, false
+	}
+	return false, false
 }
 
 func (e *endpoint) parseColor(raw any, cmnd string) (powerctl.RGB, error) {

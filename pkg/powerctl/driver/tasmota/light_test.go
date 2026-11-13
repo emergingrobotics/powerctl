@@ -153,11 +153,75 @@ func TestTasmotaBulbState(t *testing.T) {
 	if state.Color == nil || *state.Color != (powerctl.RGB{R: 255}) {
 		t.Errorf("color = %v", state.Color)
 	}
-	if state.Kelvin == nil || *state.Kelvin != 2703 {
-		t.Errorf("kelvin = %v", state.Kelvin)
+	if state.Kelvin != nil {
+		t.Errorf("kelvin = %v, want none in color mode", *state.Kelvin)
 	}
 	if len(log.all()) != 1 {
 		t.Errorf("requests = %v, want one State command", log.all())
+	}
+}
+
+// Tasmota's State has no color mode, so the active mode is read off the
+// channels: see bulbState.
+func TestTasmotaBulbStateReportsActiveModeOnly(t *testing.T) {
+	cases := map[string]struct {
+		capabilities []powerctl.Capability
+		body         string
+		wantColor    *powerctl.RGB
+		wantKelvin   int
+	}{
+		"rgbcw white channels": {
+			capabilities: []powerctl.Capability{powerctl.CapColor, powerctl.CapColorTemp},
+			body:         `{"POWER":"ON","Dimmer":60,"Color":"0000009966","CT":370}`,
+			wantKelvin:   2703,
+		},
+		"rgbw white field": {
+			capabilities: []powerctl.Capability{powerctl.CapColor, powerctl.CapColorTemp},
+			body:         `{"POWER":"ON","Dimmer":60,"Color":"00000099","White":60,"CT":370}`,
+			wantKelvin:   2703,
+		},
+		"rgb color": {
+			capabilities: []powerctl.Capability{powerctl.CapColor, powerctl.CapColorTemp},
+			body:         `{"POWER":"ON","Dimmer":60,"Color":"0000FF0000","White":0,"CT":370}`,
+			wantColor:    &powerctl.RGB{B: 255},
+		},
+		"all channels dark": {
+			capabilities: []powerctl.Capability{powerctl.CapColor, powerctl.CapColorTemp},
+			body:         `{"POWER":"ON","Dimmer":0,"Color":"000000","CT":370}`,
+		},
+		"ct-only bulb": {
+			capabilities: []powerctl.Capability{powerctl.CapColorTemp},
+			body:         `{"POWER":"ON","Dimmer":60,"Color":"9966","CT":370}`,
+			wantKelvin:   2703,
+		},
+		"color-only bulb": {
+			capabilities: []powerctl.Capability{powerctl.CapColor},
+			body:         `{"POWER":"ON","Dimmer":60,"Color":"00FF00"}`,
+			wantColor:    &powerctl.RGB{G: 255},
+		},
+	}
+	for label, c := range cases {
+		log := &requestLog{}
+		server := fakeDevice(t, log, map[string]string{"State": c.body})
+		capabilities := powerctl.NewCapabilitySet(append([]powerctl.Capability{powerctl.CapPower, powerctl.CapBrightness}, c.capabilities...)...)
+		endpoint := endpointOf(t, tasmota.New(addressOf(server), tasmota.WithCapabilities(capabilities)), "")
+		state, err := endpoint.State(context.Background())
+		if err != nil {
+			t.Errorf("%s: %v", label, err)
+			continue
+		}
+		switch {
+		case c.wantColor == nil && state.Color != nil:
+			t.Errorf("%s: color = %v, want none", label, *state.Color)
+		case c.wantColor != nil && (state.Color == nil || *state.Color != *c.wantColor):
+			t.Errorf("%s: color = %v, want %v", label, state.Color, *c.wantColor)
+		}
+		switch {
+		case c.wantKelvin == 0 && state.Kelvin != nil:
+			t.Errorf("%s: kelvin = %d, want none", label, *state.Kelvin)
+		case c.wantKelvin != 0 && (state.Kelvin == nil || *state.Kelvin != c.wantKelvin):
+			t.Errorf("%s: kelvin = %v, want %d", label, state.Kelvin, c.wantKelvin)
+		}
 	}
 }
 
