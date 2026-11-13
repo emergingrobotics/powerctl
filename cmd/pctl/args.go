@@ -18,6 +18,7 @@ type GlobalOptions struct {
 	DryRun     bool
 	Verbose    bool
 	Quiet      bool
+	Help       bool
 	Timeout    time.Duration
 }
 
@@ -40,6 +41,7 @@ var flagSpecs = []flagSpec{
 	{short: "v", long: "verbose", apply: func(o *GlobalOptions, _ string) error { o.Verbose = true; return nil }},
 	{short: "q", long: "quiet", apply: func(o *GlobalOptions, _ string) error { o.Quiet = true; return nil }},
 	{short: "t", long: "timeout", takesValue: true, apply: applyTimeout},
+	{short: "h", long: "help", apply: func(o *GlobalOptions, _ string) error { o.Help = true; return nil }},
 }
 
 func applyTimeout(options *GlobalOptions, value string) error {

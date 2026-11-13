@@ -119,12 +119,24 @@ func run(ctx context.Context, args []string, env Environment) int {
 	}
 	a := &app{options: options, env: env, printer: printer}
 
+	if options.Help {
+		return failing(runHelp)(ctx, a, words)
+	}
 	if len(words) == 0 {
 		fmt.Fprint(env.Stderr, usageText())
 		return ExitUsage
 	}
 	if entry, rest, found := findCommand(words); found {
 		return entry.run(ctx, a, rest)
+	}
+	// "config" is reserved, so a bare or misspelled config subcommand can only
+	// be a usage mistake, never a target.
+	if words[0] == configCommand {
+		if len(words) > 1 {
+			fmt.Fprintf(env.Stderr, "pctl: unknown config subcommand %q\n", words[1])
+		}
+		fmt.Fprint(env.Stderr, configUsageText())
+		return ExitUsage
 	}
 	manager, err := a.loadManager()
 	if err != nil {
@@ -213,12 +225,36 @@ func runHelp(_ context.Context, a *app, _ []string) error {
 	return err
 }
 
+const configCommand = "config"
+
+// writeCommands lists entries with their summaries in one aligned column.
+func writeCommands(text *strings.Builder, entries []command) {
+	width := 0
+	for _, entry := range entries {
+		width = max(width, len(entry.name))
+	}
+	for _, entry := range entries {
+		fmt.Fprintf(text, "  %-*s  %s\n", width, entry.name, entry.summary)
+	}
+}
+
+func configUsageText() string {
+	var text strings.Builder
+	text.WriteString("Usage:\n  pctl [global flags] config <subcommand>\n\nSubcommands:\n")
+	var entries []command
+	for _, entry := range commandTable() {
+		if strings.HasPrefix(entry.name, configCommand+" ") {
+			entries = append(entries, entry)
+		}
+	}
+	writeCommands(&text, entries)
+	return text.String()
+}
+
 func usageText() string {
 	var text strings.Builder
 	text.WriteString("Usage:\n  pctl [global flags] <target> [action] [value...]\n  pctl [global flags] <command> [args...]\n\nCommands:\n")
-	for _, entry := range commandTable() {
-		fmt.Fprintf(&text, "  %-14s %s\n", entry.name, entry.summary)
-	}
+	writeCommands(&text, commandTable())
 	text.WriteString(`
 Global flags:
   --config <path>         config file override
@@ -229,6 +265,7 @@ Global flags:
   -t, --timeout <dur>     per-operation timeout
   -v, --verbose           log requests (credentials redacted)
   -q, --quiet             print nothing on success
+  -h, --help              print this help
 
 Exit codes:
   0  every target succeeded

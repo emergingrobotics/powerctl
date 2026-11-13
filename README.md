@@ -231,7 +231,8 @@ Absolute levels are 1 to 100; use `off` instead of 0. Relative levels clamp to t
 | `-n, --dry-run` | Print the operations that would run and touch nothing |
 | `-t, --timeout <dur>` | Per-operation timeout |
 | `-v, --verbose` | Log requests, with credentials redacted |
-| `-q, --quiet` | Print nothing on success |
+| `-q, --quiet` | Print nothing on success; failed and refused results still go to stderr |
+| `-h, --help` | Print usage |
 
 ### Protected things
 

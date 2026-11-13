@@ -96,6 +96,54 @@ func TestRunFoundation(t *testing.T) {
 		}
 	})
 
+	for _, flag := range []string{"--help", "-h"} {
+		t.Run(flag, func(t *testing.T) {
+			env, _ := fakeEnvironment(t, "", "")
+			stdout, stderr, code := runForTest(t, env, flag)
+			requireEqual(t, code, 0)
+			requireEqual(t, stderr, "")
+			requireContains(t, stdout, "Usage:", "Exit codes")
+			stdout, _, code = runForTest(t, env, "xt5i", flag)
+			requireEqual(t, code, 0)
+			requireContains(t, stdout, "Usage:")
+		})
+	}
+
+	t.Run("help columns line up", func(t *testing.T) {
+		env, _ := fakeEnvironment(t, "", "")
+		stdout, _, _ := runForTest(t, env, "help")
+		summaryColumns := map[int]bool{}
+		for _, entry := range commandTable() {
+			for _, line := range strings.Split(stdout, "\n") {
+				if strings.HasPrefix(line, "  "+entry.name+" ") && strings.HasSuffix(line, entry.summary) {
+					summaryColumns[len(line)-len(entry.summary)] = true
+				}
+			}
+		}
+		if len(summaryColumns) != 1 {
+			t.Errorf("command summaries start at columns %v, want one column:\n%s", summaryColumns, stdout)
+		}
+	})
+
+	for _, args := range [][]string{{"config"}, {"config", "bogus"}} {
+		t.Run(strings.Join(args, " ")+" prints config usage", func(t *testing.T) {
+			env, _ := fakeEnvironment(t, "", "")
+			stdout, stderr, code := runForTest(t, env, args...)
+			requireEqual(t, code, 1)
+			requireEqual(t, stdout, "")
+			requireContains(t, stderr, "config <subcommand>", "config init", "config validate", "config check", "config path")
+			if strings.Contains(stderr, "unknown target") {
+				t.Errorf("stderr = %q, want config usage rather than unknown target", stderr)
+			}
+		})
+	}
+
+	t.Run("unknown config subcommand is named", func(t *testing.T) {
+		env, _ := fakeEnvironment(t, "", "")
+		_, stderr, _ := runForTest(t, env, "config", "bogus")
+		requireContains(t, stderr, `unknown config subcommand "bogus"`)
+	})
+
 	t.Run("config path", func(t *testing.T) {
 		env, _ := fakeEnvironment(t, "", "")
 		stdout, _, code := runForTest(t, env, "config", "path")
