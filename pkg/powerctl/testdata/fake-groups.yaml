@@ -1,0 +1,29 @@
+version: 1
+
+groups:
+  lab-players: [xt5i, hd225, ls445]
+
+  bench:
+    description: "Everything on the BrightSign test bench"
+    members: [lab-players, bench-strip, desk-lamp]
+    actions:
+      startup:
+        - { target: bench-strip, action: on, stop_on_error: true }
+        - { target: lab-players, action: on, delay: 2s }
+        - { target: desk-lamp,   action: "30% warm" }
+      shutdown:
+        - { target: lab-players, action: off }
+        - { target: desk-lamp,   action: off }
+        - { target: bench-strip, action: off, delay: 5s }
+      reboot-players:
+        - { target: lab-players, action: "cycle 10s" }
+
+  ai-rack:
+    members: [dgx2, rack-fan]
+    actions:
+      up:
+        - { target: rack-fan, action: on }
+        - { target: dgx2,     action: on, delay: 3s }
+      down:
+        - { target: dgx2,     action: off, stop_on_error: true }
+        - { target: rack-fan, action: off, delay: 60s }
