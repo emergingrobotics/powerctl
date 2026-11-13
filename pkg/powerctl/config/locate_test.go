@@ -73,7 +73,8 @@ func TestLocatorDefaultConfigPath(t *testing.T) {
 	}
 }
 
-const minimalConfig = "version: 1\n"
+const minimalThings = "things:\n  b:\n    type: tasmota\n    address: 10.0.0.1\n"
+const minimalConfig = "version: 1\n" + minimalThings
 const minimalGroups = "version: 1\ngroups:\n  a: [b]\n"
 
 func writeFile(t *testing.T, directory, name, content string) string {
@@ -100,7 +101,7 @@ func TestLoadGroupsResolution(t *testing.T) {
 	})
 	t.Run("groups_file relative to config dir", func(t *testing.T) {
 		dir := t.TempDir()
-		configPath := writeFile(t, dir, "config.yaml", "version: 1\ngroups_file: other.yaml\n")
+		configPath := writeFile(t, dir, "config.yaml", "version: 1\ngroups_file: other.yaml\n"+minimalThings)
 		writeFile(t, dir, "groups.yaml", "version: 1\ngroups:\n  sibling: [b]\n")
 		other := writeFile(t, dir, "other.yaml", minimalGroups)
 		cfg, err := Load(Paths{Config: configPath})
@@ -113,7 +114,7 @@ func TestLoadGroupsResolution(t *testing.T) {
 	})
 	t.Run("groups_file missing is an error", func(t *testing.T) {
 		dir := t.TempDir()
-		configPath := writeFile(t, dir, "config.yaml", "version: 1\ngroups_file: absent.yaml\n")
+		configPath := writeFile(t, dir, "config.yaml", "version: 1\ngroups_file: absent.yaml\n"+minimalThings)
 		writeFile(t, dir, "groups.yaml", minimalGroups)
 		if _, err := Load(Paths{Config: configPath}); err == nil || !strings.Contains(err.Error(), "absent.yaml") {
 			t.Fatalf("err = %v", err)
@@ -128,7 +129,7 @@ func TestLoadGroupsResolution(t *testing.T) {
 	})
 	t.Run("explicit groups beats groups_file", func(t *testing.T) {
 		dir := t.TempDir()
-		configPath := writeFile(t, dir, "config.yaml", "version: 1\ngroups_file: absent.yaml\n")
+		configPath := writeFile(t, dir, "config.yaml", "version: 1\ngroups_file: absent.yaml\n"+minimalThings)
 		explicit := writeFile(t, dir, "explicit.yaml", minimalGroups)
 		cfg, err := Load(Paths{Config: configPath, Groups: explicit})
 		if err != nil {
