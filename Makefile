@@ -1,6 +1,7 @@
-.PHONY: help build test run-tests test-hardware check release-snapshot clean
+.PHONY: help build install test run-tests test-hardware check release-snapshot clean
 
 PKG ?= ./...
+INSTALL_DIR ?= $(HOME)/bin
 RUN ?=
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
@@ -14,6 +15,7 @@ TEST_ENV = CGO_ENABLED=1
 help:
 	@echo "Targets:"
 	@echo "  build             build all packages and examples, and bin/pctl when cmd/pctl exists"
+	@echo "  install           build, then copy bin/pctl to INSTALL_DIR (default ~/bin)"
 	@echo "  test              race-enabled tests; honors PKG (default ./...) and RUN (default empty)"
 	@echo "  run-tests         full suite, uncached, with -race"
 	@echo "  test-hardware     opt-in real-device tests; needs PCTL_HARDWARE_CONFIG and PCTL_HARDWARE_TARGETS"
@@ -25,6 +27,10 @@ build:
 	$(BUILD_ENV) go build ./...
 	$(BUILD_ENV) go build -o /dev/null ./examples/...
 	@if [ -d cmd/pctl ]; then mkdir -p bin && $(BUILD_ENV) go build -ldflags "-X main.version=$(VERSION)" -o bin/pctl ./cmd/pctl; fi
+
+install: build
+	install -d $(INSTALL_DIR)
+	install -m 0755 bin/pctl $(INSTALL_DIR)/pctl
 
 test:
 	$(TEST_ENV) go test -race $(if $(RUN),-run '$(RUN)') $(PKG)
