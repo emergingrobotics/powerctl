@@ -1,0 +1,308 @@
+package kauf_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/emergingrobotics/powerctl/pkg/powerctl"
+	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
+	"github.com/emergingrobotics/powerctl/pkg/powerctl/credentials"
+	"github.com/emergingrobotics/powerctl/pkg/powerctl/driver/kauf"
+)
+
+type recorded struct {
+	method string
+	uri    string
+	user   string
+	pass   string
+}
+
+type fakeBulb struct {
+	mutex    sync.Mutex
+	requests []recorded
+	state    string
+	status   int
+}
+
+func (b *fakeBulb) all() []recorded {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return append([]recorded(nil), b.requests...)
+}
+
+func newBulb(t *testing.T, state string) (*fakeBulb, string) {
+	t.Helper()
+	bulb := &fakeBulb{state: state}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, _ := r.BasicAuth()
+		bulb.mutex.Lock()
+		bulb.requests = append(bulb.requests, recorded{r.Method, r.URL.EscapedPath() + queryOf(r), user, pass})
+		status := bulb.status
+		bulb.mutex.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(bulb.state))
+		}
+	}))
+	t.Cleanup(server.Close)
+	return bulb, strings.TrimPrefix(server.URL, "http://")
+}
+
+func queryOf(r *http.Request) string {
+	if r.URL.RawQuery == "" {
+		return ""
+	}
+	return "?" + r.URL.RawQuery
+}
+
+type bulbEndpoint interface {
+	powerctl.Switcher
+	powerctl.Dimmer
+	powerctl.Colorer
+	powerctl.ColorTemperer
+}
+
+func endpointOf(t *testing.T, controller *kauf.Controller, channel string) bulbEndpoint {
+	t.Helper()
+	endpoint, err := controller.Endpoint(channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed, ok := endpoint.(bulbEndpoint)
+	if !ok {
+		t.Fatalf("endpoint %T lacks lighting interfaces", endpoint)
+	}
+	return typed
+}
+
+func lookupOf(values map[string]string) credentials.LookupFunc {
+	return func(name string) (string, bool) {
+		value, present := values[name]
+		return value, present
+	}
+}
+
+func TestKaufDriverValidation(t *testing.T) {
+	driver := kauf.Driver{}
+	if driver.Type() != "kauf" || kauf.TypeName != "kauf" {
+		t.Fatalf("Type = %q", driver.Type())
+	}
+	base := config.ControllerSpec{Name: "bulb", Address: "10.0.0.5"}
+	for _, scheme := range []string{"", "object_id", "name"} {
+		spec := base
+		spec.URLScheme = scheme
+		if err := driver.ValidateController(spec); err != nil {
+			t.Errorf("url_scheme %q rejected: %v", scheme, err)
+		}
+	}
+	rejected := map[string]config.ControllerSpec{
+		"bad scheme":   {Name: "bulb", Address: "x", URLScheme: "id"},
+		"capabilities": {Name: "bulb", Address: "x", Capabilities: []string{"power"}},
+		"no address":   {Name: "bulb"},
+		"generation":   {Name: "bulb", Address: "x", Generation: "2"},
+	}
+	for label, spec := range rejected {
+		err := driver.ValidateController(spec)
+		if err == nil || !strings.Contains(err.Error(), `"bulb"`) {
+			t.Errorf("%s: error = %v, want error naming the controller", label, err)
+		}
+	}
+
+	channel, err := driver.NormalizeChannel(base, "")
+	if err != nil || channel != kauf.DefaultEntity || kauf.DefaultEntity != "kauf_bulb" {
+		t.Errorf("NormalizeChannel(\"\") = %q, %v", channel, err)
+	}
+	if channel, err = driver.NormalizeChannel(base, "Desk Lamp"); err != nil || channel != "Desk Lamp" {
+		t.Errorf("NormalizeChannel(name) = %q, %v", channel, err)
+	}
+	want := powerctl.NewCapabilitySet(powerctl.CapPower, powerctl.CapCycle, powerctl.CapBrightness, powerctl.CapColor, powerctl.CapColorTemp)
+	if got := driver.Capabilities(base, ""); got != want {
+		t.Errorf("Capabilities = %v, want %v", got.Names(), want.Names())
+	}
+}
+
+func TestKaufCommands(t *testing.T) {
+	ctx := context.Background()
+	rgb := powerctl.RGB{R: 255}
+	testCases := []struct {
+		name string
+		act  func(bulbEndpoint) error
+		want string
+	}{
+		{"on", func(e bulbEndpoint) error { return e.SetPower(ctx, true) }, "/light/kauf_bulb/turn_on"},
+		{"off", func(e bulbEndpoint) error { return e.SetPower(ctx, false) }, "/light/kauf_bulb/turn_off"},
+		{"brightness 50", func(e bulbEndpoint) error { return e.SetBrightness(ctx, 50) }, "/light/kauf_bulb/turn_on?brightness=128"},
+		{"brightness 100", func(e bulbEndpoint) error { return e.SetBrightness(ctx, 100) }, "/light/kauf_bulb/turn_on?brightness=255"},
+		{"brightness 30", func(e bulbEndpoint) error { return e.SetBrightness(ctx, 30) }, "/light/kauf_bulb/turn_on?brightness=77"},
+		{"color", func(e bulbEndpoint) error { return e.SetColor(ctx, rgb) }, "/light/kauf_bulb/turn_on?r=255&g=0&b=0"},
+		{"ct", func(e bulbEndpoint) error { return e.SetColorTemperature(ctx, 2700) }, "/light/kauf_bulb/turn_on?color_temp=370"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			bulb, address := newBulb(t, "")
+			if err := testCase.act(endpointOf(t, kauf.New(address), "")); err != nil {
+				t.Fatal(err)
+			}
+			got := bulb.all()
+			if len(got) != 1 || got[0].method != http.MethodPost || got[0].uri != testCase.want {
+				t.Fatalf("requests = %+v, want POST %s", got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestKaufTransition(t *testing.T) {
+	ctx := context.Background()
+	bulb, address := newBulb(t, "")
+	endpoint := endpointOf(t, kauf.New(address, kauf.WithTransition(1500*time.Millisecond)), "")
+	if err := endpoint.SetPower(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := endpoint.SetBrightness(ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := endpoint.SetPower(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"/light/kauf_bulb/turn_on?transition=1.5",
+		"/light/kauf_bulb/turn_on?brightness=255&transition=1.5",
+		"/light/kauf_bulb/turn_off",
+	}
+	for index, request := range bulb.all() {
+		if request.uri != want[index] {
+			t.Errorf("request %d = %s, want %s", index, request.uri, want[index])
+		}
+	}
+}
+
+func TestKaufURLScheme(t *testing.T) {
+	bulb, address := newBulb(t, "")
+	endpoint := endpointOf(t, kauf.New(address, kauf.WithURLScheme("name")), "Kauf Bulb")
+	if err := endpoint.SetPower(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := bulb.all()[0].uri; got != "/light/Kauf%20Bulb/turn_on" {
+		t.Errorf("uri = %s", got)
+	}
+}
+
+func TestKaufState(t *testing.T) {
+	ctx := context.Background()
+	t.Run("rgb", func(t *testing.T) {
+		bulb, address := newBulb(t, `{"state":"ON","brightness":128,"color_mode":"rgb","color":{"r":255,"g":0,"b":0}}`)
+		state, err := endpointOf(t, kauf.New(address), "").State(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bulb.all(); len(got) != 1 || got[0].method != http.MethodGet || got[0].uri != "/light/kauf_bulb" {
+			t.Errorf("requests = %+v", got)
+		}
+		if !state.On || state.Brightness == nil || *state.Brightness != 50 || state.Kelvin != nil ||
+			state.Color == nil || *state.Color != (powerctl.RGB{R: 255}) {
+			t.Errorf("state = %+v", state)
+		}
+	})
+	t.Run("color temperature", func(t *testing.T) {
+		_, address := newBulb(t, `{"state":"ON","brightness":255,"color_mode":"color_temp","color_temp":370}`)
+		state, err := endpointOf(t, kauf.New(address), "").State(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.Kelvin == nil || *state.Kelvin != 2703 || state.Color != nil || *state.Brightness != 100 {
+			t.Errorf("state = %+v", state)
+		}
+	})
+	t.Run("off", func(t *testing.T) {
+		_, address := newBulb(t, `{"state":"OFF"}`)
+		state, err := endpointOf(t, kauf.New(address), "").State(ctx)
+		if err != nil || state.On || state.Brightness != nil {
+			t.Errorf("state = %+v, %v", state, err)
+		}
+	})
+	t.Run("bad state value", func(t *testing.T) {
+		_, address := newBulb(t, `{"state":"MAYBE"}`)
+		if _, err := endpointOf(t, kauf.New(address), "").State(ctx); err == nil || !strings.Contains(err.Error(), "MAYBE") {
+			t.Errorf("error = %v", err)
+		}
+	})
+}
+
+func TestKaufHTTPFailure(t *testing.T) {
+	bulb, address := newBulb(t, "")
+	bulb.status = http.StatusNotFound
+	err := endpointOf(t, kauf.New(address), "").SetPower(context.Background(), true)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 404") || !strings.Contains(err.Error(), address) {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestKaufBasicAuth(t *testing.T) {
+	ctx := context.Background()
+	lookup := lookupOf(map[string]string{"K_USER": "greg", "K_PASS": "s3cret"})
+	t.Run("sent when password set", func(t *testing.T) {
+		bulb, address := newBulb(t, "")
+		controller := kauf.New(address, kauf.WithCredentials(credentials.New("K_USER", "K_PASS", lookup)))
+		if err := endpointOf(t, controller, "").SetPower(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := bulb.all()[0]; got.user != "greg" || got.pass != "s3cret" {
+			t.Errorf("auth = %q:%q", got.user, got.pass)
+		}
+	})
+	t.Run("absent without password_env", func(t *testing.T) {
+		bulb, address := newBulb(t, "")
+		if err := endpointOf(t, kauf.New(address), "").SetPower(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := bulb.all()[0]; got.user != "" || got.pass != "" {
+			t.Errorf("auth = %q:%q", got.user, got.pass)
+		}
+	})
+	t.Run("password needs username", func(t *testing.T) {
+		bulb, address := newBulb(t, "")
+		controller := kauf.New(address, kauf.WithCredentials(credentials.New("", "K_PASS", lookup)))
+		err := endpointOf(t, controller, "").SetPower(ctx, true)
+		if err == nil || !strings.Contains(err.Error(), "username_env") || len(bulb.all()) != 0 {
+			t.Errorf("error = %v, requests = %v", err, bulb.all())
+		}
+	})
+	t.Run("unset variable fails lazily", func(t *testing.T) {
+		_, address := newBulb(t, "")
+		controller := kauf.New(address, kauf.WithCredentials(credentials.New("K_USER", "K_MISSING", lookup)))
+		err := endpointOf(t, controller, "").SetPower(ctx, true)
+		if err == nil || !strings.Contains(err.Error(), "K_MISSING") {
+			t.Errorf("error = %v", err)
+		}
+	})
+}
+
+func TestKaufOpen(t *testing.T) {
+	bulb, address := newBulb(t, "")
+	spec := config.ControllerSpec{Name: "bulb", Type: "kauf", Address: address, URLScheme: "name"}
+	controller, err := kauf.Driver{}.Open(spec, powerctl.DriverEnv{
+		Credentials: credentials.New("", "", lookupOf(nil)),
+		Transition:  2 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := controller.Endpoint("Lamp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := endpoint.SetPower(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := bulb.all()[0].uri; got != "/light/Lamp/turn_on?transition=2" {
+		t.Errorf("uri = %s", got)
+	}
+}
