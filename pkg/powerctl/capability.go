@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
@@ -63,7 +64,7 @@ func (s CapabilitySet) Names() []string {
 // ParseCapabilityName accepts the names allowed in config. Cycle is excluded
 // because it is implied for every switchable endpoint rather than declared.
 func ParseCapabilityName(name string) (Capability, error) {
-	switch name {
+	switch strings.ToLower(name) {
 	case "power":
 		return CapPower, nil
 	case "brightness":

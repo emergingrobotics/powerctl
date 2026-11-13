@@ -66,3 +66,17 @@ func TestRegistry(t *testing.T) {
 		t.Fatal("expected duplicate on Add")
 	}
 }
+
+func TestParseCapabilityNameIsCaseInsensitive(t *testing.T) {
+	for name, want := range map[string]powerctl.Capability{
+		"CT": powerctl.CapColorTemp, "Power": powerctl.CapPower, "BRIGHTNESS": powerctl.CapBrightness, "Color": powerctl.CapColor,
+	} {
+		got, err := powerctl.ParseCapabilityName(name)
+		if err != nil || got != want {
+			t.Errorf("ParseCapabilityName(%q) = %v, %v", name, got, err)
+		}
+	}
+	if _, err := powerctl.ParseCapabilityName("Cycle"); err == nil {
+		t.Error("Cycle accepted")
+	}
+}
