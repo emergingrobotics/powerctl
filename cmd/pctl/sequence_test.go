@@ -52,9 +52,13 @@ func TestGroupActionCLI(t *testing.T) {
 		env, recorder := fakeEnvironment(t, "", "")
 		env.IsTerminal = func() bool { return true }
 		env.Stdin = strings.NewReader("n\n")
-		_, _, code := runForTest(t, env, "ai-rack", "down")
+		_, stderr, code := runForTest(t, env, "ai-rack", "down")
 		requireEqual(t, code, ExitRefused)
 		requireEqual(t, len(recorder.Calls()), 0)
+		requireContains(t, stderr, "not confirmed", "step 1")
+		if strings.Contains(stderr, "--force") {
+			t.Errorf("stderr suggests --force after a declined prompt: %q", stderr)
+		}
 	})
 
 	t.Run("force flag", func(t *testing.T) {

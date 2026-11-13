@@ -29,10 +29,10 @@ func (a *app) runGroupAction(ctx context.Context, manager *powerctl.Manager, gro
 	if err != nil {
 		return reportError(a.env, err)
 	}
-	report, err := manager.RunSequence(ctx, plan, authorization)
+	report, err := manager.RunSequence(ctx, plan, authorization.Authorization)
 	var refused *powerctl.RefusedError
 	if errors.As(err, &refused) {
-		a.explainSequenceRefusal(refused.Steps)
+		a.explainSequenceRefusal(refused.Steps, authorization.prompted && !authorization.Confirmed)
 		return ExitRefused
 	}
 	if err != nil {
@@ -47,37 +47,46 @@ func (a *app) runGroupAction(ctx context.Context, manager *powerctl.Manager, gro
 // authorizeSequence is authorize for a whole sequence. A sequence never stops
 // half-way for protection, so a step only --force can authorize makes the
 // whole thing unpromptable rather than asking about the rest.
-func (a *app) authorizeSequence(ctx context.Context, plan *powerctl.SequencePlan) (powerctl.Authorization, error) {
+func (a *app) authorizeSequence(ctx context.Context, plan *powerctl.SequencePlan) (consent, error) {
 	if a.options.Force {
-		return powerctl.Authorization{Force: true}, nil
+		return consent{Authorization: powerctl.Authorization{Force: true}}, nil
 	}
 	var lines []string
 	for _, step := range plan.Protected {
 		if step.Thing.Protect != config.ProtectConfirm {
-			return powerctl.Authorization{}, nil
+			return consent{}, nil
 		}
 		lines = append(lines, describeProtectedStep(step))
 	}
 	if len(lines) == 0 || !a.env.IsTerminal() {
-		return powerctl.Authorization{}, nil
+		return consent{}, nil
 	}
 	confirmed, err := confirm(ctx, a.env, confirmationPrompt(lines))
 	if err != nil {
-		return powerctl.Authorization{}, err
+		return consent{}, err
 	}
-	return powerctl.Authorization{Confirmed: confirmed}, nil
+	return consent{Authorization: powerctl.Authorization{Confirmed: confirmed}, prompted: true}, nil
 }
 
 func describeProtectedStep(step powerctl.ProtectedStep) string {
 	return fmt.Sprintf("step %d  %s  %s", step.Index, step.Thing.Name, step.Operation)
 }
 
-func (a *app) explainSequenceRefusal(steps []powerctl.ProtectedStep) {
-	fmt.Fprintln(a.env.Stderr, "pctl: refused, nothing was run. Protected steps:")
+// explainSequenceRefusal names the protected steps. A prompt is only shown
+// when every protected step is confirm-mode, so a refusal after one means the
+// user said no, and --force is not worth suggesting.
+func (a *app) explainSequenceRefusal(steps []powerctl.ProtectedStep, declined bool) {
+	reason := "refused"
+	if declined {
+		reason = "not confirmed"
+	}
+	fmt.Fprintf(a.env.Stderr, "pctl: %s, nothing was run. Protected steps:\n", reason)
 	for _, step := range steps {
 		fmt.Fprintf(a.env.Stderr, "  %s\n", describeProtectedStep(step))
 	}
-	fmt.Fprintln(a.env.Stderr, "pctl: use --force to override")
+	if !declined {
+		fmt.Fprintln(a.env.Stderr, "pctl: use --force to override")
+	}
 }
 
 type jsonStep struct {

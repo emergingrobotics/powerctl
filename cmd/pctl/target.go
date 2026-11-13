@@ -60,7 +60,8 @@ func (a *app) runTarget(ctx context.Context, manager *powerctl.Manager, words []
 	if err != nil {
 		return reportError(a.env, err)
 	}
-	report := manager.Execute(ctx, plan, authorization)
+	declined := authorization.prompted && !authorization.Confirmed
+	report := manager.Execute(ctx, plan, authorization.Authorization)
 
 	printReport := a.printer.report
 	if action.Kind == powerctl.ActionStatus {
@@ -69,16 +70,23 @@ func (a *app) runTarget(ctx context.Context, manager *powerctl.Manager, words []
 	if err := printReport(report); err != nil {
 		return reportError(a.env, err)
 	}
-	a.explainRefusals(report)
+	a.explainRefusals(report, plan, declined)
 	return report.ExitCode()
+}
+
+// consent is the Authorization a run goes ahead with, plus whether the user
+// was asked, so a refusal can tell "you said no" apart from "use --force".
+type consent struct {
+	powerctl.Authorization
+	prompted bool
 }
 
 // authorize decides what consent the plan runs with. --force covers every
 // protected thing. Otherwise confirm-mode things can be approved at a prompt,
 // but only on a terminal; force-mode things are never promptable.
-func (a *app) authorize(ctx context.Context, plan *powerctl.Plan) (powerctl.Authorization, error) {
+func (a *app) authorize(ctx context.Context, plan *powerctl.Plan) (consent, error) {
 	if a.options.Force {
-		return powerctl.Authorization{Force: true}, nil
+		return consent{Authorization: powerctl.Authorization{Force: true}}, nil
 	}
 	var promptable []powerctl.Operation
 	for _, operation := range plan.NeedsAuthorization() {
@@ -87,7 +95,7 @@ func (a *app) authorize(ctx context.Context, plan *powerctl.Plan) (powerctl.Auth
 		}
 	}
 	if len(promptable) == 0 || !a.env.IsTerminal() {
-		return powerctl.Authorization{}, nil
+		return consent{}, nil
 	}
 	lines := make([]string, len(promptable))
 	for index, operation := range promptable {
@@ -95,9 +103,9 @@ func (a *app) authorize(ctx context.Context, plan *powerctl.Plan) (powerctl.Auth
 	}
 	confirmed, err := confirm(ctx, a.env, confirmationPrompt(lines))
 	if err != nil {
-		return powerctl.Authorization{}, err
+		return consent{}, err
 	}
-	return powerctl.Authorization{Confirmed: confirmed}, nil
+	return consent{Authorization: powerctl.Authorization{Confirmed: confirmed}, prompted: true}, nil
 }
 
 func confirmationPrompt(lines []string) string {
@@ -111,13 +119,26 @@ func confirmationPrompt(lines []string) string {
 }
 
 // explainRefusals tells the user how to proceed, on stderr so scripts reading
-// stdout see only the report.
-func (a *app) explainRefusals(report powerctl.Report) {
-	var refused []string
+// stdout see only the report. A confirm-mode thing refused because the user
+// answered no at the prompt is reported as such; telling them to use --force
+// would second-guess an answer they just gave.
+func (a *app) explainRefusals(report powerctl.Report, plan *powerctl.Plan, declined bool) {
+	protection := make(map[string]config.ProtectMode, len(plan.Operations))
+	for _, operation := range plan.Operations {
+		protection[operation.Thing.Name] = operation.Thing.Protect
+	}
+	var notConfirmed, refused []string
 	for _, result := range report.Results {
-		if result.Status == powerctl.StatusRefused {
+		switch {
+		case result.Status != powerctl.StatusRefused:
+		case declined && protection[result.Thing] == config.ProtectConfirm:
+			notConfirmed = append(notConfirmed, result.Thing)
+		default:
 			refused = append(refused, result.Thing)
 		}
+	}
+	if len(notConfirmed) > 0 {
+		fmt.Fprintf(a.env.Stderr, "pctl: not confirmed: %s\n", strings.Join(notConfirmed, ", "))
 	}
 	if len(refused) > 0 {
 		fmt.Fprintf(a.env.Stderr, "pctl: refused protected things: %s (use --force to override)\n", strings.Join(refused, ", "))

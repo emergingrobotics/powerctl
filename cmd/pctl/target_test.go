@@ -206,9 +206,25 @@ func TestTargetProtection(t *testing.T) {
 		env, recorder := fakeEnvironment(t, "", "")
 		env.IsTerminal = func() bool { return true }
 		env.Stdin = strings.NewReader("n\n")
-		_, _, code := runForTest(t, env, "dgx2", "off")
+		_, stderr, code := runForTest(t, env, "dgx2", "off")
 		requireEqual(t, code, ExitRefused)
 		requireEqual(t, countMethod(recorder, "SetPower"), 0)
+		requireContains(t, stderr, "not confirmed: dgx2")
+		if strings.Contains(stderr, "--force") {
+			t.Errorf("stderr suggests --force after a declined prompt: %q", stderr)
+		}
+	})
+
+	t.Run("declined mixed group still names --force for force-mode things", func(t *testing.T) {
+		env, _ := fakeEnvironment(t, "", "version: 1\ngroups:\n  danger: [dgx2, fuse]\n")
+		env.IsTerminal = func() bool { return true }
+		env.Stdin = strings.NewReader("n\n")
+		_, stderr, code := runForTest(t, env, "danger", "off")
+		requireEqual(t, code, ExitRefused)
+		requireContains(t, stderr, "not confirmed: dgx2", "fuse (use --force")
+		if strings.Contains(stderr, "dgx2 (use --force") || strings.Contains(stderr, "dgx2, fuse") {
+			t.Errorf("stderr = %q, want dgx2 reported as not confirmed only", stderr)
+		}
 	})
 
 	t.Run("force mode never prompts", func(t *testing.T) {
