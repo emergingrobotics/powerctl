@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -45,6 +46,16 @@ func (transport *DigestTransport) RoundTrip(request *http.Request) (*http.Respon
 		return response, nil
 	}
 
+	// Every path below either retries or returns an error, so the challenge
+	// body is released first; a RoundTripper must not fail holding a body.
+	if _, err := io.Copy(io.Discard, response.Body); err != nil {
+		_ = response.Body.Close()
+		return nil, fmt.Errorf("digest retry: drain challenge body: %w", err)
+	}
+	if err := response.Body.Close(); err != nil {
+		return nil, fmt.Errorf("digest retry: close challenge body: %w", err)
+	}
+
 	retry := request.Clone(request.Context())
 	if request.GetBody != nil {
 		retry.Body, err = request.GetBody()
@@ -57,9 +68,6 @@ func (transport *DigestTransport) RoundTrip(request *http.Request) (*http.Respon
 		return nil, err
 	}
 	retry.Header.Set("Authorization", authorization)
-	if err := response.Body.Close(); err != nil {
-		return nil, fmt.Errorf("digest retry: close challenge body: %w", err)
-	}
 	return transport.base().RoundTrip(retry)
 }
 
