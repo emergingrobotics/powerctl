@@ -1,0 +1,77 @@
+package netgear
+
+import (
+	"context"
+
+	gonetgear "github.com/gherlein/go-netgear/pkg/netgear"
+)
+
+// poeClient is the slice of go-netgear the driver uses. It exists so tests can
+// substitute a fake without a switch on the network.
+type poeClient interface {
+	IsAuthenticated() bool
+	Login(ctx context.Context, password string) error
+	EnablePort(ctx context.Context, port int) error
+	DisablePort(ctx context.Context, port int) error
+	CyclePower(ctx context.Context, ports ...int) error
+	PortStatus(ctx context.Context, port int) (*gonetgear.POEPortStatus, error)
+	PortSettings(ctx context.Context, port int) (*gonetgear.POEPortSettings, error)
+	UpdatePorts(ctx context.Context, updates ...gonetgear.POEPortUpdate) error
+	AllStatus(ctx context.Context) ([]gonetgear.POEPortStatus, error)
+}
+
+// clientFactory builds a client for one switch. Real factories do network
+// model detection, so callers must invoke it lazily.
+type clientFactory func(address, cacheDir string) (poeClient, error)
+
+// libraryClient adapts *gonetgear.Client to poeClient.
+type libraryClient struct {
+	client *gonetgear.Client
+}
+
+// newLibraryClient turns off go-netgear's own password lookup so credentials
+// only ever come from the variable named in config.
+func newLibraryClient(address, cacheDir string) (poeClient, error) {
+	client, err := gonetgear.NewClient(address,
+		gonetgear.WithTokenCache(cacheDir),
+		gonetgear.WithEnvironmentAuth(false),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return libraryClient{client: client}, nil
+}
+
+func (c libraryClient) IsAuthenticated() bool { return c.client.IsAuthenticated() }
+
+func (c libraryClient) Login(ctx context.Context, password string) error {
+	return c.client.Login(ctx, password)
+}
+
+func (c libraryClient) EnablePort(ctx context.Context, port int) error {
+	return c.client.POE().EnablePort(ctx, port)
+}
+
+func (c libraryClient) DisablePort(ctx context.Context, port int) error {
+	return c.client.POE().DisablePort(ctx, port)
+}
+
+func (c libraryClient) CyclePower(ctx context.Context, ports ...int) error {
+	return c.client.POE().CyclePower(ctx, ports...)
+}
+
+func (c libraryClient) PortStatus(ctx context.Context, port int) (*gonetgear.POEPortStatus, error) {
+	return c.client.POE().GetPortStatus(ctx, port)
+}
+
+func (c libraryClient) PortSettings(ctx context.Context, port int) (*gonetgear.POEPortSettings, error) {
+	return c.client.POE().GetPortSettings(ctx, port)
+}
+
+func (c libraryClient) UpdatePorts(ctx context.Context, updates ...gonetgear.POEPortUpdate) error {
+	return c.client.POE().UpdatePort(ctx, updates...)
+}
+
+func (c libraryClient) AllStatus(ctx context.Context) ([]gonetgear.POEPortStatus, error) {
+	return c.client.POE().GetStatus(ctx)
+}
