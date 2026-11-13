@@ -1,4 +1,4 @@
-.PHONY: help build test run-tests check clean
+.PHONY: help build test run-tests test-hardware check clean
 
 PKG ?= ./...
 RUN ?=
@@ -13,14 +13,16 @@ TEST_ENV = CGO_ENABLED=1
 
 help:
 	@echo "Targets:"
-	@echo "  build      build all packages, and bin/pctl when cmd/pctl exists"
+	@echo "  build      build all packages and examples, and bin/pctl when cmd/pctl exists"
 	@echo "  test       race-enabled tests; honors PKG (default ./...) and RUN (default empty)"
 	@echo "  run-tests  full suite, uncached, with -race"
-	@echo "  check      vet and gofmt -l (must print nothing)"
+	@echo "  test-hardware  opt-in real-device tests; needs PCTL_HARDWARE_CONFIG and PCTL_HARDWARE_TARGETS"
+	@echo "  check     vet and gofmt -l (must print nothing)"
 	@echo "  clean      remove bin/ and dist/"
 
 build:
 	$(BUILD_ENV) go build ./...
+	$(BUILD_ENV) go build ./examples/...
 	@if [ -d cmd/pctl ]; then mkdir -p bin && $(BUILD_ENV) go build -ldflags "-X main.version=$(VERSION)" -o bin/pctl ./cmd/pctl; fi
 
 test:
@@ -28,6 +30,10 @@ test:
 
 run-tests:
 	$(TEST_ENV) go test -count=1 -race ./...
+
+# Excluded from test and run-tests: it needs real devices and the hardware tag.
+test-hardware:
+	$(TEST_ENV) go test -tags hardware -count=1 -v ./cmd/pctl -run TestHardware
 
 check:
 	$(BUILD_ENV) go vet ./...
