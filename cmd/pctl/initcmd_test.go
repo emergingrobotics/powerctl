@@ -127,18 +127,21 @@ func TestConfigInit(t *testing.T) {
 	})
 
 	t.Run("failed second write removes the first file", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores directory permissions")
+		}
 		env, _ := initEnvironment(t)
 		target := t.TempDir()
 		configPath := filepath.Join(target, "main.yaml")
-		// A regular file where the groups directory must be makes the second write fail.
-		blocker := filepath.Join(target, "blocker")
-		if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		// The pre-checks pass because the directory exists; creating the file in it then fails.
+		readOnly := filepath.Join(target, "readonly")
+		if err := os.Mkdir(readOnly, 0o500); err != nil {
 			t.Fatal(err)
 		}
-		_, stderr, code := runForTest(t, env, "--config", configPath, "--groups", filepath.Join(blocker, "g.yaml"), "config", "init")
+		_, stderr, code := runForTest(t, env, "--config", configPath, "--groups", filepath.Join(readOnly, "g.yaml"), "config", "init")
 		requireEqual(t, code, 1)
-		if stderr == "" {
-			t.Error("no error reported")
+		if !strings.Contains(stderr, "permission denied") {
+			t.Errorf("stderr = %q", stderr)
 		}
 		if _, err := os.Stat(configPath); !os.IsNotExist(err) {
 			t.Errorf("config file not removed: %v", err)
