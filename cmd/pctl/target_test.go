@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"io"
 
 	"encoding/json"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
@@ -275,10 +277,49 @@ func TestConfirm(t *testing.T) {
 		env, _ := fakeEnvironment(t, "", "")
 		env.Stdin = strings.NewReader(input)
 		env.Stderr = &strings.Builder{}
-		got, err := confirm(env, "go? ")
+		got, err := confirm(context.Background(), env, "go? ")
 		if err != nil || got != want {
 			t.Errorf("confirm(%q) = %v, %v; want %v", input, got, err, want)
 		}
+	}
+}
+
+func TestConfirmCancelled(t *testing.T) {
+	env, _ := fakeEnvironment(t, "", "")
+	reader, writer := io.Pipe()
+	t.Cleanup(func() { _ = writer.Close() })
+	env.Stdin = reader
+	env.Stderr = &strings.Builder{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	type outcome struct {
+		confirmed bool
+		err       error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		confirmed, err := confirm(ctx, env, "go? ")
+		done <- outcome{confirmed, err}
+	}()
+	select {
+	case got := <-done:
+		if got.confirmed || !errors.Is(got.err, context.Canceled) {
+			t.Errorf("confirm = %v, %v; want false, context.Canceled", got.confirmed, got.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("confirm did not return after cancellation")
+	}
+}
+
+func TestReleaseSignalsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	released := make(chan struct{})
+	releaseSignalsOnCancel(ctx, func() { close(released) })
+	cancel()
+	select {
+	case <-released:
+	case <-time.After(time.Second):
+		t.Fatal("stop was not called after the context ended")
 	}
 }
 

@@ -25,7 +25,7 @@ func (a *app) runGroupAction(ctx context.Context, manager *powerctl.Manager, gro
 		return ExitOK
 	}
 
-	authorization, err := a.authorizeSequence(plan)
+	authorization, err := a.authorizeSequence(ctx, plan)
 	if err != nil {
 		return reportError(a.env, err)
 	}
@@ -47,7 +47,7 @@ func (a *app) runGroupAction(ctx context.Context, manager *powerctl.Manager, gro
 // authorizeSequence is authorize for a whole sequence. A sequence never stops
 // half-way for protection, so a step only --force can authorize makes the
 // whole thing unpromptable rather than asking about the rest.
-func (a *app) authorizeSequence(plan *powerctl.SequencePlan) (powerctl.Authorization, error) {
+func (a *app) authorizeSequence(ctx context.Context, plan *powerctl.SequencePlan) (powerctl.Authorization, error) {
 	if a.options.Force {
 		return powerctl.Authorization{Force: true}, nil
 	}
@@ -61,7 +61,7 @@ func (a *app) authorizeSequence(plan *powerctl.SequencePlan) (powerctl.Authoriza
 	if len(lines) == 0 || !a.env.IsTerminal() {
 		return powerctl.Authorization{}, nil
 	}
-	confirmed, err := confirm(a.env, confirmationPrompt(lines))
+	confirmed, err := confirm(ctx, a.env, confirmationPrompt(lines))
 	if err != nil {
 		return powerctl.Authorization{}, err
 	}

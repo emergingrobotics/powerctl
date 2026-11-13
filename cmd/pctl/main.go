@@ -13,6 +13,7 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	releaseSignalsOnCancel(ctx, stop)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		stop()
@@ -32,4 +33,14 @@ func main() {
 	})
 	stop()
 	os.Exit(code)
+}
+
+// releaseSignalsOnCancel restores default signal handling as soon as the
+// first Ctrl-C cancels ctx, so a second Ctrl-C kills a run that is slow to
+// wind down.
+func releaseSignalsOnCancel(ctx context.Context, stop context.CancelFunc) {
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 }

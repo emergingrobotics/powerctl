@@ -56,7 +56,7 @@ func (a *app) runTarget(ctx context.Context, manager *powerctl.Manager, words []
 	if err != nil {
 		return reportError(a.env, err)
 	}
-	authorization, err := a.authorize(plan)
+	authorization, err := a.authorize(ctx, plan)
 	if err != nil {
 		return reportError(a.env, err)
 	}
@@ -76,7 +76,7 @@ func (a *app) runTarget(ctx context.Context, manager *powerctl.Manager, words []
 // authorize decides what consent the plan runs with. --force covers every
 // protected thing. Otherwise confirm-mode things can be approved at a prompt,
 // but only on a terminal; force-mode things are never promptable.
-func (a *app) authorize(plan *powerctl.Plan) (powerctl.Authorization, error) {
+func (a *app) authorize(ctx context.Context, plan *powerctl.Plan) (powerctl.Authorization, error) {
 	if a.options.Force {
 		return powerctl.Authorization{Force: true}, nil
 	}
@@ -93,7 +93,7 @@ func (a *app) authorize(plan *powerctl.Plan) (powerctl.Authorization, error) {
 	for index, operation := range promptable {
 		lines[index] = fmt.Sprintf("%s  %s", operation.Thing.Name, operation)
 	}
-	confirmed, err := confirm(a.env, confirmationPrompt(lines))
+	confirmed, err := confirm(ctx, a.env, confirmationPrompt(lines))
 	if err != nil {
 		return powerctl.Authorization{}, err
 	}
