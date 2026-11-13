@@ -1,4 +1,4 @@
-.PHONY: help build test run-tests test-hardware check clean
+.PHONY: help build test run-tests test-hardware check release-snapshot clean
 
 PKG ?= ./...
 RUN ?=
@@ -13,16 +13,17 @@ TEST_ENV = CGO_ENABLED=1
 
 help:
 	@echo "Targets:"
-	@echo "  build      build all packages and examples, and bin/pctl when cmd/pctl exists"
-	@echo "  test       race-enabled tests; honors PKG (default ./...) and RUN (default empty)"
-	@echo "  run-tests  full suite, uncached, with -race"
-	@echo "  test-hardware  opt-in real-device tests; needs PCTL_HARDWARE_CONFIG and PCTL_HARDWARE_TARGETS"
-	@echo "  check     vet and gofmt -l (must print nothing)"
-	@echo "  clean      remove bin/ and dist/"
+	@echo "  build             build all packages and examples, and bin/pctl when cmd/pctl exists"
+	@echo "  test              race-enabled tests; honors PKG (default ./...) and RUN (default empty)"
+	@echo "  run-tests         full suite, uncached, with -race"
+	@echo "  test-hardware     opt-in real-device tests; needs PCTL_HARDWARE_CONFIG and PCTL_HARDWARE_TARGETS"
+	@echo "  check             vet and gofmt -l (must print nothing)"
+	@echo "  release-snapshot  build release archives into dist/ without publishing (goreleaser --snapshot)"
+	@echo "  clean             remove bin/ and dist/"
 
 build:
 	$(BUILD_ENV) go build ./...
-	$(BUILD_ENV) go build ./examples/...
+	$(BUILD_ENV) go build -o /dev/null ./examples/...
 	@if [ -d cmd/pctl ]; then mkdir -p bin && $(BUILD_ENV) go build -ldflags "-X main.version=$(VERSION)" -o bin/pctl ./cmd/pctl; fi
 
 test:
@@ -38,6 +39,10 @@ test-hardware:
 check:
 	$(BUILD_ENV) go vet ./...
 	@unformatted="$$(gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "$$unformatted"; exit 1; fi
+
+# --snapshot never tags, pushes or publishes, so no tokens are needed.
+release-snapshot:
+	goreleaser release --snapshot --clean
 
 clean:
 	rm -rf bin dist

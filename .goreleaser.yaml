@@ -1,0 +1,51 @@
+version: 2
+
+project_name: powerctl
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: pctl
+    main: ./cmd/pctl
+    binary: pctl
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64, arm]
+    goarm: ["7"]
+    ignore:
+      # No supported 32-bit ARM macOS exists.
+      - goos: darwin
+        goarch: arm
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+
+archives:
+  - id: pctl
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ if eq .Arch \"arm\" }}armv7{{ else }}{{ .Arch }}{{ end }}"
+    files:
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  disable: true
+
+# goreleaser check reports `brews` as deprecated in favor of homebrew_casks,
+# which is macOS-focused. This project ships to Linux too, so the deprecation
+# is accepted.
+brews:
+  - name: powerctl
+    repository:
+      owner: gherlein
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: Formula
+    homepage: https://github.com/emergingrobotics/powerctl
+    description: Switch power and lights by friendly name on Tasmota, Shelly, KAUF and Netgear PoE devices
+    test: |
+      system "#{bin}/pctl", "version"
