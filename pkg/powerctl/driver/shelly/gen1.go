@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
+	"github.com/emergingrobotics/powerctl/pkg/powerctl/internal/httpx"
 )
 
 // gen1 speaks the Gen1 REST API (/relay/<ch>, /meter/<ch>) with basic auth.
@@ -88,9 +89,9 @@ func (g gen1) state(ctx context.Context, channel int) (powerctl.State, error) {
 	var meter gen1Meter
 	path := fmt.Sprintf("/meter/%d", channel)
 	err = g.controller.getJSON(ctx, g.controller.httpClient, path, "", prepare, &meter)
-	var status *statusError
+	var status *httpx.StatusError
 	switch {
-	case errors.As(err, &status) && status.code == http.StatusNotFound:
+	case errors.As(err, &status) && status.Code == http.StatusNotFound:
 		// Devices without a meter answer 404; that means power is not reported.
 	case err != nil:
 		return powerctl.State{}, err

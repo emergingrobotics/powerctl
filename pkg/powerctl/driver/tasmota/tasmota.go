@@ -4,10 +4,8 @@ package tasmota
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,6 +14,7 @@ import (
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/credentials"
+	"github.com/emergingrobotics/powerctl/pkg/powerctl/internal/httpx"
 )
 
 const (
@@ -24,9 +23,6 @@ const (
 	// defaultUsername is Tasmota's fixed web admin user; only the password is
 	// configurable on the device unless the config names another user.
 	defaultUsername = "admin"
-
-	// maxResponseBytes bounds how much of a device response is read.
-	maxResponseBytes = 1 << 20
 
 	firstChannel = 1
 )
@@ -166,17 +162,6 @@ func (c *Controller) Endpoint(channel string) (powerctl.Endpoint, error) {
 	return &endpoint{controller: c, channel: identifier}, nil
 }
 
-// statusError carries the HTTP status so callers can treat specific codes as
-// data rather than failure.
-type statusError struct {
-	address string
-	code    int
-}
-
-func (e *statusError) Error() string {
-	return fmt.Sprintf("tasmota %s: /cm returned HTTP %d", e.address, e.code)
-}
-
 // authQuery resolves credentials lazily so a missing variable only fails this
 // device. Web auth is optional, but a lone username is a config mistake.
 func (c *Controller) authQuery() (url.Values, error) {
@@ -230,17 +215,17 @@ func (c *Controller) command(ctx context.Context, cmnd string) (map[string]any, 
 	if err != nil {
 		return nil, c.withoutURL("build request", err)
 	}
-	response, err := c.httpClient.Do(request)
-	if err != nil {
-		return nil, c.withoutURL("", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, &statusError{address: c.address, code: response.StatusCode}
-	}
 	var decoded map[string]any
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxResponseBytes)).Decode(&decoded); err != nil {
-		return nil, fmt.Errorf("tasmota %s: decode %q response: %w", c.address, cmnd, err)
+	err = httpx.Call{
+		Client:                 c.httpClient,
+		Request:                request,
+		Owner:                  "tasmota " + c.address,
+		Subject:                "/cm",
+		SanitizeTransportError: func(err error) error { return c.withoutURL("", err) },
+		Target:                 &decoded,
+	}.Do()
+	if err != nil {
+		return nil, err
 	}
 	return decoded, nil
 }

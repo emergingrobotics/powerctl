@@ -5,9 +5,7 @@ package shelly
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,6 +15,7 @@ import (
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/credentials"
+	"github.com/emergingrobotics/powerctl/pkg/powerctl/internal/httpx"
 )
 
 const (
@@ -25,10 +24,6 @@ const (
 	generationAuto = "auto"
 	generationOne  = 1
 	generationTwo  = 2
-
-	// maxResponseBytes bounds how much of a device response is read; the real
-	// payloads are well under a kilobyte.
-	maxResponseBytes = 1 << 20
 )
 
 // Driver is the powerctl.Driver for Shelly devices.
@@ -202,18 +197,6 @@ func (c *Controller) generation(ctx context.Context) (int, error) {
 	return c.detected, nil
 }
 
-// statusError carries the HTTP status so callers can treat specific codes,
-// such as a missing meter, as data rather than failure.
-type statusError struct {
-	address string
-	path    string
-	code    int
-}
-
-func (e *statusError) Error() string {
-	return fmt.Sprintf("shelly %s: %s returned HTTP %d", e.address, e.path, e.code)
-}
-
 // getJSON issues a GET and decodes the JSON body into target. These devices
 // only offer plain HTTP on the LAN, so the scheme is always http.
 func (c *Controller) getJSON(ctx context.Context, client *http.Client, path, rawQuery string, prepare func(*http.Request), target any) error {
@@ -225,18 +208,13 @@ func (c *Controller) getJSON(ctx context.Context, client *http.Client, path, raw
 	if prepare != nil {
 		prepare(request)
 	}
-	response, err := client.Do(request)
-	if err != nil {
-		return fmt.Errorf("shelly %s: %w", c.address, err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return &statusError{address: c.address, path: path, code: response.StatusCode}
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxResponseBytes)).Decode(target); err != nil {
-		return fmt.Errorf("shelly %s: decode %s response: %w", c.address, path, err)
-	}
-	return nil
+	return httpx.Call{
+		Client:  client,
+		Request: request,
+		Owner:   "shelly " + c.address,
+		Subject: path,
+		Target:  target,
+	}.Do()
 }
 
 // timerSeconds rounds up so the device is never off for less than asked.
