@@ -1,5 +1,5 @@
 // Package tasmota drives Tasmota relays and plugs over the local HTTP command
-// interface (/cm). Bulb features arrive through the same command helper.
+// interface (/cm). Bulb features live in light.go and use the same command helper.
 package tasmota
 
 import (
@@ -55,6 +55,13 @@ func (Driver) NormalizeChannel(spec config.ControllerSpec, channel string) (stri
 	if err != nil {
 		return "", fmt.Errorf("controller %q: %w", spec.Name, err)
 	}
+	declared, err := declaredCapabilities(spec)
+	if err != nil {
+		return "", err
+	}
+	if declared&lightCapabilities != 0 && identifier != firstChannel {
+		return "", fmt.Errorf("controller %q: a tasmota bulb has a single channel, got channel %d", spec.Name, identifier)
+	}
 	return strconv.Itoa(identifier), nil
 }
 
@@ -95,11 +102,6 @@ func declaredCapabilities(spec config.ControllerSpec) (powerctl.CapabilitySet, e
 	}
 	if !declared.Has(powerctl.CapPower) {
 		return 0, fmt.Errorf("controller %q: capabilities must include power", spec.Name)
-	}
-	for _, name := range spec.Capabilities {
-		if name != "power" {
-			return 0, fmt.Errorf("controller %q: capability %q is not supported by the tasmota driver yet", spec.Name, name)
-		}
 	}
 	return declared, nil
 }
@@ -197,6 +199,22 @@ func (c *Controller) authQuery() (url.Values, error) {
 	return url.Values{"user": {username}, "password": {password}}, nil
 }
 
+// withoutURL unwraps a *url.Error so the URL, and the password in its query
+// string, never reach the message. A non-empty stage prefixes the cause.
+func (c *Controller) withoutURL(stage string, err error) error {
+	var transport *url.Error
+	if errors.As(err, &transport) {
+		if stage == "" {
+			stage = transport.Op
+		}
+		return fmt.Errorf("tasmota %s: %s: %w", c.address, stage, transport.Err)
+	}
+	if stage != "" {
+		return fmt.Errorf("tasmota %s: %s: %w", c.address, stage, err)
+	}
+	return fmt.Errorf("tasmota %s: %w", c.address, err)
+}
+
 // command runs one Tasmota console command and returns the decoded JSON
 // object. The device only offers plain HTTP on the LAN, so the scheme is
 // always http. Web auth rides in the query string, hence transport errors are
@@ -210,15 +228,11 @@ func (c *Controller) command(ctx context.Context, cmnd string) (map[string]any, 
 	deviceURL := url.URL{Scheme: "http", Host: c.address, Path: "/cm", RawQuery: query.Encode()}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, deviceURL.String(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("tasmota %s: build request: %w", c.address, err)
+		return nil, c.withoutURL("build request", err)
 	}
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		var transport *url.Error
-		if errors.As(err, &transport) {
-			return nil, fmt.Errorf("tasmota %s: %s: %w", c.address, transport.Op, transport.Err)
-		}
-		return nil, fmt.Errorf("tasmota %s: %w", c.address, err)
+		return nil, c.withoutURL("", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
@@ -287,6 +301,9 @@ func (e *endpoint) SetPower(ctx context.Context, on bool) error {
 }
 
 func (e *endpoint) State(ctx context.Context) (powerctl.State, error) {
+	if e.controller.capabilities&lightCapabilities != 0 {
+		return e.bulbState(ctx)
+	}
 	cmnd := fmt.Sprintf("Power%d", e.channel)
 	response, err := e.controller.command(ctx, cmnd)
 	if err != nil {

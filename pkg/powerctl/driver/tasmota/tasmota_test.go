@@ -86,7 +86,6 @@ func TestTasmotaValidation(t *testing.T) {
 
 	invalid := map[string]config.ControllerSpec{
 		"no address":       {Name: "lamp"},
-		"brightness":       {Name: "lamp", Address: "x", Capabilities: []string{"power", "brightness"}},
 		"ct without power": {Name: "lamp", Address: "x", Capabilities: []string{"ct"}},
 		"unknown":          {Name: "lamp", Address: "x", Capabilities: []string{"power", "sparkle"}},
 		"generation":       {Name: "lamp", Address: "x", Generation: "2"},
@@ -99,9 +98,9 @@ func TestTasmotaValidation(t *testing.T) {
 		}
 	}
 	spec := base
-	spec.Capabilities = []string{"power", "brightness"}
-	if err := driver.ValidateController(spec); err == nil || !strings.Contains(err.Error(), "not supported") {
-		t.Errorf("brightness error = %v, want \"not supported\"", err)
+	spec.Capabilities = []string{"power", "brightness", "color", "ct"}
+	if err := driver.ValidateController(spec); err != nil {
+		t.Errorf("bulb capabilities rejected: %v", err)
 	}
 
 	if channel, err := driver.NormalizeChannel(base, ""); err != nil || channel != "1" {
@@ -318,6 +317,20 @@ func TestTasmotaTransportErrorDoesNotLeakPassword(t *testing.T) {
 	err := endpoint.SetPower(context.Background(), true)
 	if err == nil {
 		t.Fatal("want connection error")
+	}
+	if strings.Contains(err.Error(), "topsecret") {
+		t.Fatalf("error leaks password: %v", err)
+	}
+}
+
+// A malformed address fails while building the request, and that error embeds
+// the full URL including the query-string password.
+func TestTasmotaRequestBuildErrorDoesNotLeakPassword(t *testing.T) {
+	endpoint := endpointOf(t, tasmota.New("bad host\x7f",
+		tasmota.WithCredentials(credentials.New("", "TAS_PASS", lookupOf(map[string]string{"TAS_PASS": "topsecret"})))), "1")
+	err := endpoint.SetPower(context.Background(), true)
+	if err == nil {
+		t.Fatal("want request build error")
 	}
 	if strings.Contains(err.Error(), "topsecret") {
 		t.Fatalf("error leaks password: %v", err)
