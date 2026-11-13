@@ -85,6 +85,18 @@ func TestGroupActionCLI(t *testing.T) {
 		requireEqual(t, stdout, "")
 	})
 
+	t.Run("quiet failing step prints only the failure on stderr", func(t *testing.T) {
+		env, recorder := fakeEnvironment(t, "", "")
+		recorder.Fail("tswitch1", "2", errBoom)
+		stdout, stderr, code := runForTest(t, env, "-q", "bench", "startup")
+		requireEqual(t, code, 2)
+		requireEqual(t, stdout, "")
+		requireContains(t, stderr, "step 2", "xt5i", "failed", "boom")
+		if strings.Contains(stderr, "hd225") || strings.Contains(stderr, "step 3") {
+			t.Errorf("successful results printed under --quiet:\n%s", stderr)
+		}
+	})
+
 	t.Run("failing step does not stop later steps", func(t *testing.T) {
 		env, recorder := fakeEnvironment(t, "", "")
 		recorder.Fail("tswitch1", "2", errBoom)

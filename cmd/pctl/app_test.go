@@ -213,7 +213,7 @@ func TestLoadManager(t *testing.T) {
 }
 
 func TestNewPrinterRejectsUnknownFormat(t *testing.T) {
-	if _, err := newPrinter(&bytes.Buffer{}, "yaml", false); err == nil {
+	if _, err := newPrinter(&bytes.Buffer{}, &bytes.Buffer{}, "yaml", false); err == nil {
 		t.Fatal("expected error")
 	}
 }

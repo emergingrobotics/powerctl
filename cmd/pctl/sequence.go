@@ -97,8 +97,40 @@ type jsonSequenceReport struct {
 }
 
 // sequence prints the outcome of a group action step by step; --quiet
-// suppresses it.
+// suppresses all of it but the steps and results that did not succeed.
 func (p *printer) sequence(r powerctl.SequenceReport) error {
+	if p.quiet {
+		if r.ExitCode() == powerctl.ExitOK {
+			return nil
+		}
+		text, value := renderSequence(unsuccessfulSteps(r))
+		return p.Failures(text, value)
+	}
+	text, value := renderSequence(r)
+	return p.Result(text, value)
+}
+
+// unsuccessfulSteps keeps the steps that are not ok, each with only its
+// results that are not ok.
+func unsuccessfulSteps(r powerctl.SequenceReport) powerctl.SequenceReport {
+	kept := powerctl.SequenceReport{Group: r.Group, Action: r.Action}
+	for _, step := range r.Steps {
+		if step.Status == powerctl.StatusOK {
+			continue
+		}
+		filtered := step
+		filtered.Results = nil
+		for _, result := range step.Results {
+			if result.Status != powerctl.StatusOK {
+				filtered.Results = append(filtered.Results, result)
+			}
+		}
+		kept.Steps = append(kept.Steps, filtered)
+	}
+	return kept
+}
+
+func renderSequence(r powerctl.SequenceReport) (string, jsonSequenceReport) {
 	var text strings.Builder
 	// One writer for all steps keeps the columns aligned down the whole report.
 	writer := newColumnWriter(&text)
@@ -127,7 +159,7 @@ func (p *printer) sequence(r powerctl.SequenceReport) error {
 	if err := writer.Flush(); err != nil {
 		panic(err)
 	}
-	return p.Result(text.String(), value)
+	return text.String(), value
 }
 
 // writeStepLine puts "step N" and the delay on a step's first line only.

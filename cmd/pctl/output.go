@@ -17,17 +17,19 @@ const (
 
 // printer is the single place command output is rendered. Commands hand it a
 // text rendering and a JSON-able value; it picks one and honors --quiet.
+// errorWriter receives what --quiet must not hide: the results that failed.
 type printer struct {
-	writer io.Writer
-	format string
-	quiet  bool
+	writer      io.Writer
+	errorWriter io.Writer
+	format      string
+	quiet       bool
 }
 
-func newPrinter(writer io.Writer, format string, quiet bool) (*printer, error) {
+func newPrinter(writer, errorWriter io.Writer, format string, quiet bool) (*printer, error) {
 	if format != formatText && format != formatJSON {
 		return nil, fmt.Errorf("unknown output format %q (want text or json)", format)
 	}
-	return &printer{writer: writer, format: format, quiet: quiet}, nil
+	return &printer{writer: writer, errorWriter: errorWriter, format: format, quiet: quiet}, nil
 }
 
 // Result prints the output of an action. --quiet suppresses it, because for
@@ -45,13 +47,27 @@ func (p *printer) Query(text string, value any) error {
 	return p.emit(text, value)
 }
 
+// Failures prints, under --quiet only, the results that did not succeed. The
+// spec's "print nothing on success" must not turn into "print nothing", so
+// they go to stderr where a script's stdout parsing never sees them.
+func (p *printer) Failures(text string, value any) error {
+	if !p.quiet {
+		return nil
+	}
+	return p.emitTo(p.errorWriter, text, value)
+}
+
 func (p *printer) emit(text string, value any) error {
+	return p.emitTo(p.writer, text, value)
+}
+
+func (p *printer) emitTo(destination io.Writer, text string, value any) error {
 	if p.format == formatJSON {
-		encoder := json.NewEncoder(p.writer)
+		encoder := json.NewEncoder(destination)
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(value)
 	}
-	_, err := io.WriteString(p.writer, text)
+	_, err := io.WriteString(destination, text)
 	return err
 }
 
@@ -80,10 +96,30 @@ type jsonReport struct {
 	ExitCode int          `json:"exit_code"`
 }
 
-// report prints the outcome of an action; --quiet suppresses it.
+// report prints the outcome of an action; --quiet suppresses all of it but
+// the results that failed or were refused.
 func (p *printer) report(r powerctl.Report) error {
+	if p.quiet {
+		if r.ExitCode() == powerctl.ExitOK {
+			return nil
+		}
+		text, value := renderReport(unsuccessfulResults(r))
+		return p.Failures(text, value)
+	}
 	text, value := renderReport(r)
 	return p.Result(text, value)
+}
+
+// unsuccessfulResults keeps the results that are not ok; ExitCode is unchanged
+// by the filtering, because ok results never contribute to it.
+func unsuccessfulResults(r powerctl.Report) powerctl.Report {
+	var kept powerctl.Report
+	for _, result := range r.Results {
+		if result.Status != powerctl.StatusOK {
+			kept.Results = append(kept.Results, result)
+		}
+	}
+	return kept
 }
 
 // statusReport prints the outcome of a status query, which --quiet does not suppress.

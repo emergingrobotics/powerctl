@@ -100,6 +100,34 @@ func TestTargetPower(t *testing.T) {
 		requireContains(t, stdout, "failed", "boom")
 	})
 
+	t.Run("quiet failing member prints only the failure on stderr", func(t *testing.T) {
+		env, recorder := fakeEnvironment(t, "", "")
+		recorder.Fail("tswitch1", "3", errBoom)
+		stdout, stderr, code := runForTest(t, env, "-q", "lab-players", "off")
+		requireEqual(t, code, 2)
+		requireEqual(t, stdout, "")
+		requireContains(t, stderr, "hd225", "failed", "boom")
+		if strings.Contains(stderr, "xt5i") {
+			t.Errorf("successful member printed under --quiet:\n%s", stderr)
+		}
+	})
+
+	t.Run("quiet success prints nothing", func(t *testing.T) {
+		env, _ := fakeEnvironment(t, "", "")
+		stdout, stderr, code := runForTest(t, env, "-q", "lab-players", "off")
+		requireEqual(t, code, 0)
+		requireEqual(t, stdout, "")
+		requireEqual(t, stderr, "")
+	})
+
+	t.Run("quiet refusal prints the refused thing on stderr", func(t *testing.T) {
+		env, _ := fakeEnvironment(t, "", "")
+		stdout, stderr, code := runForTest(t, env, "-q", "fuse", "off")
+		requireEqual(t, code, 3)
+		requireEqual(t, stdout, "")
+		requireContains(t, stderr, "fuse", "refused")
+	})
+
 	t.Run("status without action", func(t *testing.T) {
 		env, recorder := fakeEnvironment(t, "", "")
 		brightness := 50

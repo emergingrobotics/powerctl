@@ -113,7 +113,7 @@ func run(ctx context.Context, args []string, env Environment) int {
 	if err != nil {
 		return reportError(env, err)
 	}
-	printer, err := newPrinter(env.Stdout, options.Output, options.Quiet)
+	printer, err := newPrinter(env.Stdout, env.Stderr, options.Output, options.Quiet)
 	if err != nil {
 		return reportError(env, err)
 	}
