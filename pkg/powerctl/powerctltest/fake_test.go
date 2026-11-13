@@ -147,6 +147,36 @@ func TestBlockReturnsContextError(t *testing.T) {
 	}
 }
 
+func TestSetDelay(t *testing.T) {
+	const delay = 30 * time.Millisecond
+	recorder := powerctltest.NewRecorder()
+	recorder.SetDelay(delay)
+	endpoint := endpointOf(t, openController(t, powerctltest.NewDriver(recorder), config.ControllerSpec{Name: "c"}, nil), "1")
+	started := time.Now()
+	if err := endpoint.SetPower(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(started); elapsed < delay {
+		t.Fatalf("call took %s, want at least %s", elapsed, delay)
+	}
+	state, err := endpoint.State(context.Background())
+	if err != nil || !state.On {
+		t.Fatalf("state after delayed SetPower = %+v, %v", state, err)
+	}
+
+	recorder.SetDelay(time.Hour)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := endpoint.SetPower(ctx, false); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("delayed call with expiring ctx: %v", err)
+	}
+	recorder.SetDelay(0)
+	state, err = endpoint.State(context.Background())
+	if err != nil || !state.On {
+		t.Fatalf("an aborted SetPower(false) changed state: %+v, %v", state, err)
+	}
+}
+
 func TestMaxConcurrent(t *testing.T) {
 	recorder := powerctltest.NewRecorder()
 	recorder.Block("c", "0")
@@ -184,6 +214,9 @@ func TestMaxConcurrent(t *testing.T) {
 	}
 	if got := recorder.MaxConcurrent("never"); got != 0 {
 		t.Fatalf("MaxConcurrent(never) = %d, want 0", got)
+	}
+	if got := recorder.MaxConcurrentOverall(); got != 4 {
+		t.Fatalf("MaxConcurrentOverall = %d, want 4", got)
 	}
 
 	serial := powerctltest.NewRecorder()

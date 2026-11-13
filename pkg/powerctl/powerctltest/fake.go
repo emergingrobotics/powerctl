@@ -34,6 +34,9 @@ type Recorder struct {
 	blocked       map[channelKey]bool
 	inFlight      map[string]int
 	maxConcurrent map[string]int
+	totalInFlight int
+	maxOverall    int
+	delay         time.Duration
 	opens         map[string]int
 	lastDriverEnv map[string]powerctl.DriverEnv
 }
@@ -96,6 +99,22 @@ func (r *Recorder) Block(controller, channel string) {
 	r.blocked[channelKey{controller, channel}] = true
 }
 
+// SetDelay makes every later recorded call take d, or until its context ends,
+// so concurrent calls genuinely overlap in tests.
+func (r *Recorder) SetDelay(d time.Duration) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	r.delay = d
+}
+
+// MaxConcurrentOverall is the highest number of calls simultaneously in
+// flight across all controllers.
+func (r *Recorder) MaxConcurrentOverall() int {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return r.maxOverall
+}
+
 // MaxConcurrent is the highest number of calls simultaneously in flight on the controller.
 func (r *Recorder) MaxConcurrent(controller string) int {
 	r.mutex.Lock()
@@ -112,20 +131,34 @@ func (r *Recorder) begin(call Call) (end func()) {
 	if r.inFlight[call.Controller] > r.maxConcurrent[call.Controller] {
 		r.maxConcurrent[call.Controller] = r.inFlight[call.Controller]
 	}
+	r.totalInFlight++
+	r.maxOverall = max(r.maxOverall, r.totalInFlight)
 	return func() {
 		r.mutex.Lock()
 		defer r.mutex.Unlock()
 		r.inFlight[call.Controller]--
+		r.totalInFlight--
 	}
 }
 
-// outcome waits if the channel is blocked, then returns its configured failure.
+// outcome waits out the delay, waits if the channel is blocked, then returns
+// its configured failure.
 func (r *Recorder) outcome(ctx context.Context, controller, channel string) error {
 	r.mutex.Lock()
 	key := channelKey{controller, channel}
 	blocked := r.blocked[key]
 	failure := r.failures[key]
+	delay := r.delay
 	r.mutex.Unlock()
+	if delay > 0 {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 	if blocked {
 		<-ctx.Done()
 		return ctx.Err()
