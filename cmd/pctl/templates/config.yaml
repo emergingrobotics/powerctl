@@ -1,0 +1,109 @@
+# pctl main config. Run `pctl config validate` after editing, then
+# `pctl config check` to confirm every controller is reachable.
+# Edit the addresses below to match your devices; the entries are examples.
+version: 1
+
+# The groups file is found next to this file (groups.yaml) unless you set
+# groups_file: here, pass --groups, or export PCTL_GROUPS.
+
+# Fallbacks for anything that does not set its own value.
+defaults:
+  timeout: 5s             # per-operation network timeout
+  transition: 0s          # bulb fade time when the backend supports it
+  protect: never          # never | confirm | force; confirm prompts on a TTY, scripts need --force
+
+# A controller is a device that owns one or more channels. Several things can
+# share one controller (a PoE switch has one channel per port).
+# Secrets never go in this file: password_env and username_env name the
+# environment variables that hold them, read only when the controller is used.
+controllers:
+  tswitch1:
+    type: netgear
+    address: 192.168.1.10
+    password_env: NETGEAR_PASSWORD_TSWITCH1
+
+  tswitch16:
+    type: netgear
+    address: tswitch16.lab
+    password_env: NETGEAR_PASSWORD_TSWITCH16
+
+  shelly-dgx2:
+    type: shelly
+    address: 192.168.1.41
+    generation: auto       # auto | 1 | 2 ; auto probes /shelly
+    username_env: SHELLY_DGX2_USER
+    password_env: SHELLY_DGX2_PASSWORD
+
+  # No password_env means the device is used without authentication.
+  pro4pm-rack:
+    type: shelly
+    address: 192.168.1.42
+
+  sonoff-bench:
+    type: tasmota
+    address: 192.168.1.50
+
+# A thing is the friendly name you type: `pctl xt5i cycle`. Names are
+# lowercase letters, digits, dot, dash and underscore. Aliases share the
+# same namespace as names and groups.
+things:
+  xt5i:
+    description: "BrightSign XT5 on the bench"
+    controller: tswitch1
+    channel: 2                 # PoE port
+    aliases: [xt5, bench-xt]
+
+  hd225:
+    controller: tswitch1
+    channel: 3
+
+  ls445:
+    controller: tswitch16
+    channel: 11
+
+  dgx2:
+    description: "DGX2 server, hard power via Shelly"
+    controller: shelly-dgx2
+    channel: 0
+    protect: confirm           # off/cycle: prompt on a TTY; scripts need --force
+
+  rack-fan:
+    controller: pro4pm-rack
+    channel: 2
+
+  bench-strip:
+    controller: sonoff-bench
+    channel: 1                 # Tasmota Power1
+
+  # A thing may define its controller inline when nothing else shares it.
+  desk-lamp:
+    type: kauf
+    address: 192.168.1.60
+    channel: kauf_bulb         # ESPHome light entity id (default kauf_bulb)
+    default_on:                # state applied by a bare "on"
+      level: half
+      color: warm
+
+  shelf-light:
+    type: tasmota
+    address: 192.168.1.61
+    capabilities: [power, brightness, color, ct]   # Tasmota cannot report these, so declare them
+
+# Named colors usable as `pctl desk-lamp red`. Use rgb or kelvin. A color
+# a device cannot show is an error, never an approximation.
+colors:
+  red:          { rgb: "#ff0000" }
+  green:        { rgb: "#00ff00" }
+  blue:         { rgb: "#0000ff" }
+  brand-purple: { rgb: "#6b2c91" }
+  warm:         { kelvin: 2700 }
+  neutral:      { kelvin: 4000 }
+  daylight:     { kelvin: 6500 }
+
+# Named brightness levels usable as `pctl desk-lamp half`, 1 to 100.
+# Use "off" to turn a light off, not 0.
+levels:
+  off-ish: 1
+  dim:     10
+  half:    50
+  full:    100
