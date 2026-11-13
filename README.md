@@ -290,7 +290,7 @@ For tests, `powerctltest` provides a fake driver.
 
 ## Netgear sessions
 
-The Netgear driver caches the switch's login token. When the switch rejects an expired token, the driver logs in again once and retries the operation. That retry depends on the switch library returning go-netgear's `ErrSessionExpired`, and it is fully effective only with go-netgear v0.0.8 or later. This repository currently depends on v0.0.7.
+The Netgear driver caches the switch's login token. When the switch rejects an expired token, go-netgear (v0.0.8 or later) returns `ErrSessionExpired`, and the driver logs in again once and retries the operation.
 
 ## Common tasks
 
