@@ -193,7 +193,7 @@ func (c *Controller) send(ctx context.Context, method, entity, action, rawQuery 
 		path += "/" + action
 		escapedPath += "/" + action
 	}
-	deviceURL := url.URL{Scheme: "http", Host: c.address, Path: path, RawPath: escapedPath, RawQuery: rawQuery}
+	deviceURL := url.URL{Scheme: "http", Host: httpx.URLHost(c.address), Path: path, RawPath: escapedPath, RawQuery: rawQuery}
 	request, err := http.NewRequestWithContext(ctx, method, deviceURL.String(), nil)
 	if err != nil {
 		return fmt.Errorf("kauf %s: %w", c.address, err)

@@ -210,7 +210,7 @@ func (c *Controller) command(ctx context.Context, cmnd string) (map[string]any, 
 		return nil, err
 	}
 	query.Set("cmnd", cmnd)
-	deviceURL := url.URL{Scheme: "http", Host: c.address, Path: "/cm", RawQuery: query.Encode()}
+	deviceURL := url.URL{Scheme: "http", Host: httpx.URLHost(c.address), Path: "/cm", RawQuery: query.Encode()}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, deviceURL.String(), nil)
 	if err != nil {
 		return nil, c.withoutURL("build request", err)

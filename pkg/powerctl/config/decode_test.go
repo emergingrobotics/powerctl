@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -123,5 +124,30 @@ func TestParseConfigRejects(t *testing.T) {
 				t.Fatalf("want error containing %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestParseConfigControllerAddress(t *testing.T) {
+	configWith := func(address string) string {
+		return fmt.Sprintf("version: 1\ncontrollers:\n  sw: {type: netgear, address: %q}\nthings:\n  l: {type: kauf, address: %q}\n", address, "lamp.lab")
+	}
+	for _, address := range []string{"a", "switch.lab", "my_host", "192.168.1.10", "192.168.1.10:8080", "lamp.lab:80", "fe80::1", "fe80::1%eth0", "[fe80::1]:80"} {
+		if _, err := ParseConfig([]byte(configWith(address))); err != nil {
+			t.Errorf("address %q rejected: %v", address, err)
+		}
+	}
+	for _, address := range []string{
+		"http://192.168.1.10", "192.168.1.10/", "192.168.1.10/cm", "192.168.1.10?x=1", "192.168.1.10#top",
+		"admin@192.168.1.10", "admin:secret@192.168.1.10", "192.168.1.10:", "192.168.1.10:http", "192.168.1.10:70000",
+		"[fe80::1]", "[fe80::1]:", "[switch.lab]:80", "fe80::1]:80", "has space", ":80",
+	} {
+		_, err := ParseConfig([]byte(configWith(address)))
+		if err == nil || !strings.Contains(err.Error(), `"sw"`) || !strings.Contains(err.Error(), "address") {
+			t.Errorf("address %q: error = %v, want a config error naming controller sw and the address", address, err)
+		}
+	}
+	inline := "version: 1\nthings:\n  lamp: {type: kauf, address: \"http://lamp.lab\"}\n"
+	if _, err := ParseConfig([]byte(inline)); err == nil || !strings.Contains(err.Error(), `"lamp"`) {
+		t.Errorf("inline scheme address error = %v, want one naming lamp", err)
 	}
 }

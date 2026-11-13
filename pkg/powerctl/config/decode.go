@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -198,6 +201,45 @@ func checkController(name string, raw rawController) error {
 	}
 	if raw.Address == "" {
 		return fmt.Errorf("config: %q: missing address", name)
+	}
+	if err := checkAddress(raw.Address); err != nil {
+		return fmt.Errorf("config: %q: address %q %w", name, raw.Address, err)
+	}
+	return nil
+}
+
+var hostnameExpression = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
+
+var errAddressForm = errors.New("must be host or host:port, with no scheme, path, query or credentials; an IPv6 address with a port is bracketed, as in [fe80::1]:80")
+
+// checkAddress accepts host or host:port, where host is a hostname, an IPv4
+// address or an IPv6 literal. Drivers splice the address into a URL, so
+// anything that would change the URL's meaning, such as a scheme, a path or
+// userinfo, is refused here rather than producing a request to the wrong place.
+func checkAddress(address string) error {
+	if _, err := netip.ParseAddr(address); err == nil {
+		return nil
+	}
+	bracketed := strings.HasPrefix(address, "[")
+	host := address
+	if bracketed || strings.Contains(address, ":") {
+		splitHost, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return errAddressForm
+		}
+		if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 {
+			return errAddressForm
+		}
+		host = splitHost
+	}
+	ip, err := netip.ParseAddr(host)
+	switch {
+	case bracketed && (err != nil || !ip.Is6()):
+		return errAddressForm
+	case bracketed, err == nil && ip.Is4():
+		return nil
+	case !hostnameExpression.MatchString(host):
+		return errAddressForm
 	}
 	return nil
 }

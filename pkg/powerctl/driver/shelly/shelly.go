@@ -202,7 +202,7 @@ func (c *Controller) generation(ctx context.Context) (int, error) {
 // getJSON issues a GET and decodes the JSON body into target. These devices
 // only offer plain HTTP on the LAN, so the scheme is always http.
 func (c *Controller) getJSON(ctx context.Context, client *http.Client, path, rawQuery string, prepare func(*http.Request), target any) error {
-	deviceURL := url.URL{Scheme: "http", Host: c.address, Path: path, RawQuery: rawQuery}
+	deviceURL := url.URL{Scheme: "http", Host: httpx.URLHost(c.address), Path: path, RawQuery: rawQuery}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, deviceURL.String(), nil)
 	if err != nil {
 		return fmt.Errorf("shelly %s: %w", c.address, err)

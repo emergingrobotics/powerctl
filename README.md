@@ -131,6 +131,8 @@ Both files are YAML and are decoded strictly: an unknown key is an error. The ma
 
 Names for things, aliases and groups share one namespace, are case-insensitive, and must match `[a-z0-9][a-z0-9._-]*`. They may not collide with a command name such as `list` or `status`.
 
+A controller `address` is a host or `host:port`: a hostname, an IPv4 address, or an IPv6 literal (bare, `fe80::1`, or bracketed with a port, `[fe80::1]:80`). A scheme, path, query or `user@` part is a config error.
+
 Defaults: per-operation timeout `5s`, cycle off-time `5s`, up to 8 targets operated on at once.
 
 ### Credentials
