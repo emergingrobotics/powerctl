@@ -1,6 +1,28 @@
 package powerctl
 
-import "fmt"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+)
+
+// ErrNotRecognized means the address answered, but not as the driver's device
+// type. Probers return it so the caller can try the next driver; any other
+// error means the probe itself failed.
+var ErrNotRecognized = errors.New("device not recognized")
+
+// ProbeResult is what a Prober learned. Snippet is a YAML controllers: block
+// that parses as config once wrapped in a version header.
+type ProbeResult struct {
+	Type, Model, Snippet string
+}
+
+// Prober is optionally implemented by a Driver that can identify its device
+// type at an unknown address. It needs no config.
+type Prober interface {
+	Probe(ctx context.Context, client *http.Client, address string) (ProbeResult, error)
+}
 
 // Registry maps a controller type name to its driver. It is populated before
 // the Manager is built and is not safe for concurrent Add.

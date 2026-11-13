@@ -78,6 +78,7 @@ func commandTable() []command {
 		{name: "list", summary: "list every thing", run: func(_ context.Context, a *app, _ []string) int { return a.cmdList() }},
 		{name: "groups", summary: "list groups, or show one group's actions", run: func(_ context.Context, a *app, words []string) int { return a.cmdGroups(words) }},
 		{name: "colors", summary: "list named colors", run: func(_ context.Context, a *app, _ []string) int { return a.cmdColors() }},
+		{name: "probe", summary: "identify a device at an address and print a config snippet", run: func(ctx context.Context, a *app, words []string) int { return a.cmdProbe(ctx, words) }},
 		{name: "levels", summary: "list named brightness levels", run: func(_ context.Context, a *app, _ []string) int { return a.cmdLevels() }},
 	}
 }

@@ -25,7 +25,8 @@ const (
 
 // Driver is the powerctl.Driver for Netgear PoE switches.
 type Driver struct {
-	factory clientFactory
+	factory      clientFactory
+	probeFactory probeClientFactory
 }
 
 // newDriverWithFactory lets tests inject a fake client.

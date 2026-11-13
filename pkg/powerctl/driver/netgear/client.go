@@ -2,6 +2,7 @@ package netgear
 
 import (
 	"context"
+	"time"
 
 	gonetgear "github.com/gherlein/go-netgear/pkg/netgear"
 )
@@ -18,7 +19,12 @@ type poeClient interface {
 	PortSettings(ctx context.Context, port int) (*gonetgear.POEPortSettings, error)
 	UpdatePorts(ctx context.Context, updates ...gonetgear.POEPortUpdate) error
 	AllStatus(ctx context.Context) ([]gonetgear.POEPortStatus, error)
+	Model() string
 }
+
+// probeClientFactory builds a client only to read the detected model. The
+// timeout bounds the library's own model-detection requests.
+type probeClientFactory func(address string, timeout time.Duration) (poeClient, error)
 
 // clientFactory builds a client for one switch. Real factories do network
 // model detection, so callers must invoke it lazily.
@@ -41,6 +47,25 @@ func newLibraryClient(address, cacheDir string) (poeClient, error) {
 	}
 	return libraryClient{client: client}, nil
 }
+
+// newProbeClient uses a memory token manager so probing never reads or writes
+// the on-disk token cache, and the library's password lookup stays off.
+func newProbeClient(address string, timeout time.Duration) (poeClient, error) {
+	options := []gonetgear.ClientOption{
+		gonetgear.WithTokenManager(gonetgear.NewMemoryTokenManager()),
+		gonetgear.WithEnvironmentAuth(false),
+	}
+	if timeout > 0 {
+		options = append(options, gonetgear.WithTimeout(timeout))
+	}
+	client, err := gonetgear.NewClient(address, options...)
+	if err != nil {
+		return nil, err
+	}
+	return libraryClient{client: client}, nil
+}
+
+func (c libraryClient) Model() string { return string(c.client.GetModel()) }
 
 func (c libraryClient) IsAuthenticated() bool { return c.client.IsAuthenticated() }
 

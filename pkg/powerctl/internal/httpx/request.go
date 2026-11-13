@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +22,29 @@ type StatusError struct {
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s: %s returned HTTP %d", e.Owner, e.Subject, e.Code)
+}
+
+// DecodeError means the device answered 2xx with a body that is not the
+// expected JSON.
+type DecodeError struct {
+	Owner   string
+	Subject string
+	Err     error
+}
+
+func (e *DecodeError) Error() string {
+	return fmt.Sprintf("%s: decode %s response: %v", e.Owner, e.Subject, e.Err)
+}
+
+func (e *DecodeError) Unwrap() error { return e.Err }
+
+// IsForeignResponse reports whether a host answered but not the way a device
+// speaking this protocol would: an HTTP error status or a non-JSON body. It is
+// false for transport failures, which say nothing about what the host is.
+func IsForeignResponse(err error) bool {
+	var status *StatusError
+	var decode *DecodeError
+	return errors.As(err, &status) || errors.As(err, &decode)
 }
 
 // Call describes one device request. Owner and Subject only shape error
@@ -57,7 +81,7 @@ func (call Call) Do() error {
 		return nil
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, MaxResponseBytes)).Decode(call.Target); err != nil {
-		return fmt.Errorf("%s: decode %s response: %w", call.Owner, call.Subject, err)
+		return &DecodeError{Owner: call.Owner, Subject: call.Subject, Err: err}
 	}
 	return nil
 }

@@ -74,3 +74,23 @@ func TestCallSanitizesTransportError(t *testing.T) {
 		t.Fatalf("err = %v, want owner prefix", err)
 	}
 }
+
+func TestIsForeignResponse(t *testing.T) {
+	statusServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer statusServer.Close()
+	htmlServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>")) }))
+	defer htmlServer.Close()
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+
+	var target map[string]any
+	if err := newCall(t, statusServer, &target).Do(); !httpx.IsForeignResponse(err) {
+		t.Errorf("HTTP status: IsForeignResponse(%v) = false", err)
+	}
+	if err := newCall(t, htmlServer, &target).Do(); !httpx.IsForeignResponse(err) {
+		t.Errorf("non-JSON body: IsForeignResponse(%v) = false", err)
+	}
+	if err := newCall(t, closed, &target).Do(); err == nil || httpx.IsForeignResponse(err) {
+		t.Errorf("transport failure: IsForeignResponse(%v) = true", err)
+	}
+}

@@ -86,6 +86,8 @@ func (f *fakeClient) UpdatePorts(_ context.Context, updates ...gonetgear.POEPort
 	return f.record("UpdatePorts")
 }
 
+func (f *fakeClient) Model() string { return "" }
+
 func (f *fakeClient) AllStatus(context.Context) ([]gonetgear.POEPortStatus, error) {
 	return f.allStatus, f.record("AllStatus")
 }
