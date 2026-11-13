@@ -36,6 +36,19 @@ const (
 var fixedCapabilities = powerctl.NewCapabilitySet(
 	powerctl.CapPower, powerctl.CapCycle, powerctl.CapBrightness, powerctl.CapColor, powerctl.CapColorTemp)
 
+// rgbModes are the ESPHome color_mode values in which the bulb shows the color
+// object; whiteModes those in which it shows a color temperature. Stock KAUF
+// firmware is rgbww, so white mode reports cold_warm_white, not color_temp.
+var (
+	rgbModes = map[string]bool{
+		"rgb": true, "rgb_white": true, "rgbw": true, "rgb_cold_warm_white": true, "rgbww": true,
+	}
+	whiteModes = map[string]bool{
+		"color_temp": true, "color_temperature": true, "cold_warm_white": true, "cwww": true,
+		"rgb_color_temperature": true, "rgbct": true,
+	}
+)
+
 // Driver is the powerctl.Driver for KAUF (ESPHome) bulbs.
 type Driver struct{}
 
@@ -270,12 +283,12 @@ func (e *endpoint) State(ctx context.Context) (powerctl.State, error) {
 		state.Brightness = &percent
 	}
 	// Only the active color mode is meaningful; ESPHome may keep reporting the
-	// last value of the other one.
+	// last value of the other one. Unknown modes report neither.
 	switch {
-	case strings.HasPrefix(reported.ColorMode, "rgb") && reported.Color != nil:
+	case rgbModes[reported.ColorMode] && reported.Color != nil:
 		color := powerctl.RGB{R: reported.Color.R, G: reported.Color.G, B: reported.Color.B}
 		state.Color = &color
-	case reported.ColorMode == "color_temp" && reported.ColorTemp != nil && *reported.ColorTemp >= 1:
+	case whiteModes[reported.ColorMode] && reported.ColorTemp != nil && *reported.ColorTemp >= 1:
 		kelvin := powerctl.MiredsToKelvin(int(math.Round(*reported.ColorTemp)))
 		state.Kelvin = &kelvin
 	}

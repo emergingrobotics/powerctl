@@ -172,12 +172,16 @@ func TestKaufTransition(t *testing.T) {
 	if err := endpoint.SetPower(ctx, false); err != nil {
 		t.Fatal(err)
 	}
+	requests := bulb.all()
+	if len(requests) != 3 {
+		t.Fatalf("requests = %+v, want 3", requests)
+	}
 	want := []string{
 		"/light/kauf_bulb/turn_on?transition=1.5",
 		"/light/kauf_bulb/turn_on?brightness=255&transition=1.5",
 		"/light/kauf_bulb/turn_off",
 	}
-	for index, request := range bulb.all() {
+	for index, request := range requests {
 		if request.uri != want[index] {
 			t.Errorf("request %d = %s, want %s", index, request.uri, want[index])
 		}
@@ -190,8 +194,9 @@ func TestKaufURLScheme(t *testing.T) {
 	if err := endpoint.SetPower(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
-	if got := bulb.all()[0].uri; got != "/light/Kauf%20Bulb/turn_on" {
-		t.Errorf("uri = %s", got)
+	requests := bulb.all()
+	if len(requests) != 1 || requests[0].uri != "/light/Kauf%20Bulb/turn_on" {
+		t.Errorf("requests = %+v", requests)
 	}
 }
 
@@ -254,8 +259,9 @@ func TestKaufBasicAuth(t *testing.T) {
 		if err := endpointOf(t, controller, "").SetPower(ctx, true); err != nil {
 			t.Fatal(err)
 		}
-		if got := bulb.all()[0]; got.user != "greg" || got.pass != "s3cret" {
-			t.Errorf("auth = %q:%q", got.user, got.pass)
+		requests := bulb.all()
+		if len(requests) != 1 || requests[0].user != "greg" || requests[0].pass != "s3cret" {
+			t.Errorf("requests = %+v", requests)
 		}
 	})
 	t.Run("absent without password_env", func(t *testing.T) {
@@ -263,8 +269,9 @@ func TestKaufBasicAuth(t *testing.T) {
 		if err := endpointOf(t, kauf.New(address), "").SetPower(ctx, true); err != nil {
 			t.Fatal(err)
 		}
-		if got := bulb.all()[0]; got.user != "" || got.pass != "" {
-			t.Errorf("auth = %q:%q", got.user, got.pass)
+		requests := bulb.all()
+		if len(requests) != 1 || requests[0].user != "" || requests[0].pass != "" {
+			t.Errorf("requests = %+v", requests)
 		}
 	})
 	t.Run("password needs username", func(t *testing.T) {
@@ -302,7 +309,43 @@ func TestKaufOpen(t *testing.T) {
 	if err := endpoint.SetPower(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
-	if got := bulb.all()[0].uri; got != "/light/Lamp/turn_on?transition=2" {
-		t.Errorf("uri = %s", got)
+	requests := bulb.all()
+	if len(requests) != 1 || requests[0].uri != "/light/Lamp/turn_on?transition=2" {
+		t.Errorf("requests = %+v", requests)
+	}
+}
+
+func TestKaufStateColorModes(t *testing.T) {
+	const color = `"color":{"r":1,"g":2,"b":3}`
+	testCases := []struct {
+		mode       string
+		wantKelvin bool
+		wantColor  bool
+	}{
+		{"cold_warm_white", true, false},
+		{"color_temperature", true, false},
+		{"color_temp", true, false},
+		{"rgb_color_temperature", true, false},
+		{"rgb", false, true},
+		{"rgb_cold_warm_white", false, true},
+		{"white", false, false},
+		{"brightness", false, false},
+		{"onoff", false, false},
+		{"mystery", false, false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.mode, func(t *testing.T) {
+			_, address := newBulb(t, `{"state":"ON","color_mode":"`+testCase.mode+`","color_temp":370,`+color+`}`)
+			state, err := endpointOf(t, kauf.New(address), "").State(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (state.Kelvin != nil) != testCase.wantKelvin || (state.Color != nil) != testCase.wantColor {
+				t.Fatalf("state = %+v, want kelvin=%t color=%t", state, testCase.wantKelvin, testCase.wantColor)
+			}
+			if state.Kelvin != nil && *state.Kelvin != 2703 {
+				t.Errorf("kelvin = %d, want 2703", *state.Kelvin)
+			}
+		})
 	}
 }
