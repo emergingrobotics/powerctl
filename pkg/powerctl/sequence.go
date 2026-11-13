@@ -73,11 +73,13 @@ func (r SequenceReport) ExitCode() int {
 
 // PlanGroupAction looks up the action and lists the steps that will need
 // authorization. A toggle counts as protected because its direction is only
-// known when the step runs.
+// known when the step runs. Names are case-insensitive; a group that does not
+// exist is an UnknownTargetError, a missing action an UnknownGroupActionError.
 func (m *Manager) PlanGroupAction(group, action string) (*SequencePlan, error) {
+	group, action = strings.ToLower(group), strings.ToLower(action)
 	configured, known := m.cfg.Groups[group]
 	if !known {
-		return nil, &UnknownGroupActionError{Group: group, Action: action}
+		return nil, &UnknownTargetError{Name: group}
 	}
 	groupAction, known := configured.Actions[action]
 	if !known {

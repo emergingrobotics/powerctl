@@ -217,8 +217,26 @@ func TestSequenceUnknownAction(t *testing.T) {
 	if !errors.As(err, &unknown) || unknown.Group != "bench" || unknown.Action != "nope" {
 		t.Fatalf("err = %v, want UnknownGroupActionError", err)
 	}
-	if _, err := manager.PlanGroupAction("nogroup", "startup"); !errors.As(err, &unknown) {
-		t.Fatalf("unknown group err = %v", err)
+	var unknownTarget *powerctl.UnknownTargetError
+	if _, err := manager.PlanGroupAction("nogroup", "startup"); !errors.As(err, &unknownTarget) || unknownTarget.Name != "nogroup" {
+		t.Fatalf("unknown group err = %v, want UnknownTargetError naming nogroup", err)
+	}
+	if _, err := manager.PlanGroupAction("xt5i", "startup"); !errors.As(err, &unknownTarget) {
+		t.Fatalf("thing as group err = %v, want UnknownTargetError", err)
+	}
+}
+
+func TestSequenceNamesAreCaseInsensitive(t *testing.T) {
+	manager, _, _ := newSequenceManager(t)
+	plan, err := manager.PlanGroupAction("Bench", "StartUp")
+	if err != nil {
+		t.Fatalf("PlanGroupAction: %v", err)
+	}
+	if plan.Group != "bench" || plan.Action != "startup" {
+		t.Errorf("plan names = %q %q, want bench startup", plan.Group, plan.Action)
+	}
+	if _, err := manager.RunGroupAction(context.Background(), "BENCH", "Startup", powerctl.Authorization{}); err != nil {
+		t.Errorf("RunGroupAction: %v", err)
 	}
 }
 
