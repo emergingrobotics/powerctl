@@ -85,6 +85,8 @@ make run-tests    # full race-enabled suite
    pctl probe 192.168.1.41
    ```
 
+   Probe tries Shelly, then Tasmota, then KAUF, then Netgear. Tasmota is recognized by a `401` on `/cm`, so any device that password-protects that path, including a KAUF bulb or other ESPHome device with web auth enabled, is reported as Tasmota; check the snippet before using it. If nothing answers at all, probe says `unreachable` and shows the connection error.
+
 3. Export the credentials your config names (see [Credentials](#credentials)):
 
    ```sh

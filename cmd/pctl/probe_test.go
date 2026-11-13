@@ -115,16 +115,44 @@ func TestProbeCommand(t *testing.T) {
 		requireEqual(t, stderr, "pctl: "+address+": device not recognized\n")
 	})
 
-	t.Run("recorded errors appear only under -v", func(t *testing.T) {
+	t.Run("unreachable says so, with every error only under -v", func(t *testing.T) {
 		server := httptest.NewServer(http.NotFoundHandler())
 		address := strings.TrimPrefix(server.URL, "http://")
 		server.Close()
 		_, plain, code := runForTest(t, probeEnvironment(t), "probe", address)
 		requireEqual(t, code, 2)
-		requireEqual(t, plain, "pctl: "+address+": device not recognized\n")
+		if !strings.HasPrefix(plain, "pctl: "+address+": unreachable: ") || strings.Count(plain, "\n") != 1 {
+			t.Errorf("stderr = %q, want one unreachable line", plain)
+		}
+		requireContains(t, plain, "connection refused")
+		if strings.Contains(plain, "not recognized") {
+			t.Errorf("stderr = %q, want no not-recognized claim", plain)
+		}
 		_, verbose, code := runForTest(t, probeEnvironment(t), "-v", "probe", address)
 		requireEqual(t, code, 2)
-		requireContains(t, verbose, "device not recognized", "shelly:", "tasmota:", "kauf:")
+		requireContains(t, verbose, "unreachable", "shelly:", "tasmota:", "kauf:")
+	})
+
+	t.Run("not recognized lists transport errors only under -v", func(t *testing.T) {
+		dropped := false
+		address := probeDevice(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/shelly" && !dropped {
+				dropped = true
+				connection, _, err := w.(http.Hijacker).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if err := connection.Close(); err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		})
+		_, verbose, code := runForTest(t, probeEnvironment(t), "-v", "probe", address)
+		requireEqual(t, code, 2)
+		requireContains(t, verbose, "device not recognized", "shelly:")
 	})
 
 	t.Run("json", func(t *testing.T) {

@@ -42,6 +42,8 @@ func (a *app) cmdProbe(ctx context.Context, words []string) int {
 	client := &http.Client{Timeout: timeout}
 
 	var failures []string
+	var firstFailure error
+	attempted := 0
 	for _, typeName := range probeOrder {
 		driver, registered := a.env.Registry.Lookup(typeName)
 		if !registered {
@@ -54,15 +56,25 @@ func (a *app) cmdProbe(ctx context.Context, words []string) int {
 		attemptContext, cancel := context.WithTimeout(ctx, timeout)
 		result, err := prober.Probe(attemptContext, client, address)
 		cancel()
+		attempted++
 		switch {
 		case err == nil:
 			return a.printProbe(address, result)
 		case !errors.Is(err, powerctl.ErrNotRecognized):
 			failures = append(failures, fmt.Sprintf("  %s: %v\n", typeName, err))
+			if firstFailure == nil {
+				firstFailure = err
+			}
 		}
 	}
 
-	fmt.Fprintf(a.env.Stderr, "pctl: %s: %v\n", address, powerctl.ErrNotRecognized)
+	// Probers turn any answer they do not understand into ErrNotRecognized,
+	// so when none of them got that far, nothing answered at all.
+	if attempted > 0 && len(failures) == attempted {
+		fmt.Fprintf(a.env.Stderr, "pctl: %s: unreachable: %v\n", address, firstFailure)
+	} else {
+		fmt.Fprintf(a.env.Stderr, "pctl: %s: %v\n", address, powerctl.ErrNotRecognized)
+	}
 	if a.options.Verbose {
 		fmt.Fprint(a.env.Stderr, strings.Join(failures, ""))
 	}
