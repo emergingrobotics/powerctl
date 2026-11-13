@@ -1,0 +1,36 @@
+.PHONY: help build test run-tests check clean
+
+PKG ?= ./...
+RUN ?=
+
+# Release binaries are built without cgo; the race detector requires it, so only
+# the test targets enable it.
+BUILD_ENV = CGO_ENABLED=0
+TEST_ENV = CGO_ENABLED=1
+
+.DEFAULT_GOAL := help
+
+help:
+	@echo "Targets:"
+	@echo "  build      build all packages, and bin/pctl when cmd/pctl exists"
+	@echo "  test       race-enabled tests; honors PKG (default ./...) and RUN (default empty)"
+	@echo "  run-tests  full suite, uncached, with -race"
+	@echo "  check      vet and gofmt -l (must print nothing)"
+	@echo "  clean      remove bin/ and dist/"
+
+build:
+	$(BUILD_ENV) go build ./...
+	@if [ -d cmd/pctl ]; then mkdir -p bin && $(BUILD_ENV) go build -o bin/pctl ./cmd/pctl; fi
+
+test:
+	$(TEST_ENV) go test -race $(if $(RUN),-run '$(RUN)') $(PKG)
+
+run-tests:
+	$(TEST_ENV) go test -count=1 -race ./...
+
+check:
+	$(BUILD_ENV) go vet ./...
+	@unformatted="$$(gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "$$unformatted"; exit 1; fi
+
+clean:
+	rm -rf bin dist
