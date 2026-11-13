@@ -61,10 +61,12 @@ func TestTasmotaLightValidation(t *testing.T) {
 }
 
 func TestTasmotaLight(t *testing.T) {
-	const reply = `{"POWER":"ON"}`
 	endpoint, log := bulbEndpoint(t, map[string]string{
-		"Dimmer 30": reply, "Color FF0000": reply,
-		"CT 370": reply, "CT 153": reply, "CT 500": reply,
+		"Dimmer 30":    `{"POWER":"ON","Dimmer":30,"Color":"4D4D4D0000","HSBColor":"0,0,30","Channel":[30,30,30,0,0]}`,
+		"Color FF0000": `{"POWER":"ON","Dimmer":100,"Color":"FF00000000","HSBColor":"0,100,100","Channel":[100,0,0,0,0]}`,
+		"CT 370":       `{"POWER":"ON","Dimmer":100,"Color":"0000000000","CT":370}`,
+		"CT 153":       `{"POWER":"ON","Dimmer":100,"Color":"0000000000","CT":153}`,
+		"CT 500":       `{"POWER":"ON","Dimmer":100,"Color":"0000000000","CT":500}`,
 	})
 	ctx := context.Background()
 	if err := endpoint.(powerctl.Dimmer).SetBrightness(ctx, 30); err != nil {
@@ -86,6 +88,34 @@ func TestTasmotaLight(t *testing.T) {
 	want := []string{"Dimmer 30", "Color FF0000", "CT 370", "CT 153", "CT 500"}
 	if strings.Join(commands, "|") != strings.Join(want, "|") {
 		t.Fatalf("commands = %v, want %v", commands, want)
+	}
+}
+
+// A Tasmota that does not understand a command, or refuses it for lack of
+// auth, still answers 200; only the echoed key proves the setting took.
+func TestTasmotaLightSettersRequireEcho(t *testing.T) {
+	ctx := context.Background()
+	setters := map[string]struct {
+		command string
+		call    func(powerctl.Endpoint) error
+	}{
+		"brightness": {"Dimmer 30", func(e powerctl.Endpoint) error { return e.(powerctl.Dimmer).SetBrightness(ctx, 30) }},
+		"color":      {"Color FF0000", func(e powerctl.Endpoint) error { return e.(powerctl.Colorer).SetColor(ctx, powerctl.RGB{R: 255}) }},
+		"ct":         {"CT 370", func(e powerctl.Endpoint) error { return e.(powerctl.ColorTemperer).SetColorTemperature(ctx, 2700) }},
+	}
+	replies := map[string]string{
+		"unknown command": `{"Command":"Unknown"}`,
+		"warning":         `{"WARNING":"Need user=<username>&password=<password>"}`,
+		"power only":      `{"POWER":"ON"}`,
+	}
+	for setterLabel, setter := range setters {
+		for replyLabel, reply := range replies {
+			endpoint, _ := bulbEndpoint(t, map[string]string{setter.command: reply})
+			err := setter.call(endpoint)
+			if err == nil {
+				t.Errorf("%s with %s reply: want error", setterLabel, replyLabel)
+			}
+		}
 	}
 }
 

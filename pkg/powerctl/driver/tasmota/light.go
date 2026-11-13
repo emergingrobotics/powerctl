@@ -31,21 +31,32 @@ func (e *endpoint) requireCapability(capability powerctl.Capability, name string
 
 func (e *endpoint) SetBrightness(ctx context.Context, percent int) error {
 	e.requireCapability(powerctl.CapBrightness, "SetBrightness")
-	_, err := e.controller.command(ctx, fmt.Sprintf("Dimmer %d", percent))
-	return err
+	return e.setLight(ctx, fmt.Sprintf("Dimmer %d", percent), "Dimmer")
 }
 
 func (e *endpoint) SetColor(ctx context.Context, color powerctl.RGB) error {
 	e.requireCapability(powerctl.CapColor, "SetColor")
-	_, err := e.controller.command(ctx, fmt.Sprintf("Color %02X%02X%02X", color.R, color.G, color.B))
-	return err
+	return e.setLight(ctx, fmt.Sprintf("Color %02X%02X%02X", color.R, color.G, color.B), "Color")
 }
 
 func (e *endpoint) SetColorTemperature(ctx context.Context, kelvin int) error {
 	e.requireCapability(powerctl.CapColorTemp, "SetColorTemperature")
 	mireds := min(max(powerctl.KelvinToMireds(kelvin), MinMireds), MaxMireds)
-	_, err := e.controller.command(ctx, fmt.Sprintf("CT %d", mireds))
-	return err
+	return e.setLight(ctx, fmt.Sprintf("CT %d", mireds), "CT")
+}
+
+// setLight runs a light command and requires the device to echo echoKey.
+// Tasmota answers 200 even to a command it does not know ({"Command":"Unknown"})
+// or refuses ({"WARNING":...}), so the echo is the only proof it took effect.
+func (e *endpoint) setLight(ctx context.Context, cmnd, echoKey string) error {
+	response, err := e.controller.command(ctx, cmnd)
+	if err != nil {
+		return err
+	}
+	if _, found := response[echoKey]; !found {
+		return fmt.Errorf("tasmota %s: %q response lacks %s: %v", e.controller.address, cmnd, echoKey, response)
+	}
+	return nil
 }
 
 // bulbState reads the single State command, which reports power, dimmer,

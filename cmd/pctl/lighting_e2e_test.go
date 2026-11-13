@@ -131,7 +131,7 @@ func TestLightingEndToEnd(t *testing.T) {
 	})
 
 	t.Run("shelf-light daylight", func(t *testing.T) {
-		tasmotaLog, tasmotaAddress := lightingDevice(t, `{"POWER":"ON"}`)
+		tasmotaLog, tasmotaAddress := lightingDevice(t, `{"POWER":"ON","Dimmer":100,"CT":154}`)
 		env := lightingEnvironment(t, unreachable, tasmotaAddress)
 		stdout, stderr, code := runForTest(t, env, "shelf-light", "daylight")
 		if code != 0 {
