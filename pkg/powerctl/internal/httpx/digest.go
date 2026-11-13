@@ -24,6 +24,18 @@ const (
 type DigestTransport struct {
 	Base               http.RoundTripper
 	Username, Password string
+
+	// newCnonce replaces the random client nonce, so a test can reproduce
+	// the RFC 7616 worked example exactly.
+	newCnonce func() (string, error)
+}
+
+func randomCnonce() (string, error) {
+	cnonceBytes := make([]byte, cnonceByteCount)
+	if _, err := rand.Read(cnonceBytes); err != nil {
+		return "", fmt.Errorf("digest: generate cnonce: %w", err)
+	}
+	return hex.EncodeToString(cnonceBytes), nil
 }
 
 func (transport *DigestTransport) base() http.RoundTripper {
@@ -89,11 +101,14 @@ func (transport *DigestTransport) authorization(request *http.Request, challenge
 		return "", fmt.Errorf("digest: server does not offer qop=auth (qop=%q)", challenge["qop"])
 	}
 
-	cnonceBytes := make([]byte, cnonceByteCount)
-	if _, err := rand.Read(cnonceBytes); err != nil {
-		return "", fmt.Errorf("digest: generate cnonce: %w", err)
+	newCnonce := transport.newCnonce
+	if newCnonce == nil {
+		newCnonce = randomCnonce
 	}
-	cnonce := hex.EncodeToString(cnonceBytes)
+	cnonce, err := newCnonce()
+	if err != nil {
+		return "", err
+	}
 	uri := request.URL.RequestURI()
 	digest := func(text string) string {
 		hasher := newHash()
