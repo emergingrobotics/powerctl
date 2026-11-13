@@ -73,6 +73,7 @@ func commandTable() []command {
 		{name: "version", summary: "print version information", run: failing(runVersion)},
 		{name: "config path", summary: "print the resolved config and groups file paths", run: failing(runConfigPath)},
 		{name: "config validate", summary: "validate config and groups files, no network", run: func(_ context.Context, a *app, _ []string) int { return a.cmdConfigValidate() }},
+		{name: "config check", summary: "reach every controller and confirm auth and channels", run: func(ctx context.Context, a *app, _ []string) int { return a.cmdConfigCheck(ctx) }},
 		{name: "status", summary: "read state of things or targets (all when none given)", run: func(ctx context.Context, a *app, words []string) int { return a.cmdStatus(ctx, words) }},
 		{name: "list", summary: "list every thing", run: func(_ context.Context, a *app, _ []string) int { return a.cmdList() }},
 		{name: "groups", summary: "list groups, or show one group's actions", run: func(_ context.Context, a *app, words []string) int { return a.cmdGroups(words) }},

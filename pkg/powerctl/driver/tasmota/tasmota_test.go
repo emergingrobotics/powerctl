@@ -336,3 +336,32 @@ func TestTasmotaRequestBuildErrorDoesNotLeakPassword(t *testing.T) {
 		t.Fatalf("error leaks password: %v", err)
 	}
 }
+
+func TestTasmotaCheck(t *testing.T) {
+	ctx := context.Background()
+	log := &requestLog{}
+	server := fakeDevice(t, log, map[string]string{
+		"Power1": `{"POWER1":"ON"}`,
+		"Power2": `{"POWER2":"OFF"}`,
+		"Power3": `{"Command":"Unknown"}`,
+	})
+	controller := tasmota.New(addressOf(server), tasmota.WithHTTPClient(server.Client()))
+	if err := controller.Check(ctx, []string{"1", "2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := log.all(); len(got) != 2 {
+		t.Errorf("requests = %v", got)
+	}
+	err := controller.Check(ctx, []string{"2", "3"})
+	if err == nil || !strings.Contains(err.Error(), "channel 3") {
+		t.Errorf("error = %v", err)
+	}
+
+	single := fakeDevice(t, &requestLog{}, map[string]string{"Power1": `{"POWER":"OFF"}`})
+	if err := tasmota.New(addressOf(single), tasmota.WithHTTPClient(single.Client())).Check(ctx, []string{"1"}); err != nil {
+		t.Errorf("bare POWER key: %v", err)
+	}
+	if err := controller.Check(ctx, []string{"0"}); err == nil {
+		t.Error("channel 0 accepted")
+	}
+}

@@ -187,6 +187,7 @@ type Driver struct {
 	typeName    string
 	nativeCycle bool
 	batching    bool
+	checking    bool
 }
 
 type DriverOption func(*Driver)
@@ -196,6 +197,9 @@ func WithNativeCycle() DriverOption { return func(d *Driver) { d.nativeCycle = t
 
 // WithBatching makes controllers implement powerctl.PowerBatcher.
 func WithBatching() DriverOption { return func(d *Driver) { d.batching = true } }
+
+// WithChecker makes controllers implement powerctl.Checker.
+func WithChecker() DriverOption { return func(d *Driver) { d.checking = true } }
 
 func WithTypeName(name string) DriverOption { return func(d *Driver) { d.typeName = name } }
 
@@ -244,8 +248,13 @@ func (d *Driver) Capabilities(spec config.ControllerSpec, _ string) powerctl.Cap
 func (d *Driver) Open(spec config.ControllerSpec, env powerctl.DriverEnv) (powerctl.Controller, error) {
 	d.recorder.recordOpen(spec.Name, env)
 	base := fakeController{driver: d, name: spec.Name, credentials: env.Credentials}
-	if d.batching {
+	switch {
+	case d.batching && d.checking:
+		return &batchingCheckingController{batchingController{base}}, nil
+	case d.batching:
 		return &batchingController{base}, nil
+	case d.checking:
+		return &checkingController{base}, nil
 	}
 	return &base, nil
 }
@@ -295,6 +304,34 @@ func (c *batchingController) SetPowerMany(ctx context.Context, channels []string
 		results[channel] = err
 	}
 	return results
+}
+
+type checkingController struct{ fakeController }
+
+func (c *checkingController) Check(ctx context.Context, channels []string) error {
+	return c.check(ctx, channels)
+}
+
+type batchingCheckingController struct{ batchingController }
+
+func (c *batchingCheckingController) Check(ctx context.Context, channels []string) error {
+	return c.check(ctx, channels)
+}
+
+// check records one Check call, then fails with the first configured channel failure.
+func (c *fakeController) check(ctx context.Context, channels []string) error {
+	if err := c.checkCredentials(); err != nil {
+		return err
+	}
+	recorder := c.driver.recorder
+	end := recorder.begin(Call{Controller: c.name, Method: "Check", Args: []any{append([]string(nil), channels...)}})
+	defer end()
+	for _, channel := range channels {
+		if err := recorder.outcome(ctx, c.name, channel); err != nil {
+			return fmt.Errorf("channel %s: %w", channel, err)
+		}
+	}
+	return nil
 }
 
 type fakeEndpoint struct {

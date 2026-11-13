@@ -148,6 +148,8 @@ type protocol interface {
 	setPower(ctx context.Context, channel int, on bool) error
 	state(ctx context.Context, channel int) (powerctl.State, error)
 	cycle(ctx context.Context, channel int, offFor time.Duration) error
+	// check reads the channel's status endpoint only, never the meter.
+	check(ctx context.Context, channel int) error
 }
 
 func (c *Controller) protocol(ctx context.Context) (protocol, error) {
@@ -252,4 +254,22 @@ func (e *endpoint) Cycle(ctx context.Context, offFor time.Duration) error {
 		return err
 	}
 	return wire.cycle(ctx, e.channel, offFor)
+}
+
+// Check detects the generation, then reads every channel's status endpoint.
+func (c *Controller) Check(ctx context.Context, channels []string) error {
+	wire, err := c.protocol(ctx)
+	if err != nil {
+		return err
+	}
+	for _, channel := range channels {
+		identifier, err := parseChannel(channel)
+		if err != nil {
+			return err
+		}
+		if err := wire.check(ctx, identifier); err != nil {
+			return fmt.Errorf("channel %d: %w", identifier, err)
+		}
+	}
+	return nil
 }

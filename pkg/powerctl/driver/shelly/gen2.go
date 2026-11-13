@@ -81,3 +81,8 @@ func (g gen2) state(ctx context.Context, channel int) (powerctl.State, error) {
 func (g gen2) cycle(ctx context.Context, channel int, offFor time.Duration) error {
 	return g.set(ctx, fmt.Sprintf("id=%d&on=false&toggle_after=%d", channel, timerSeconds(offFor)))
 }
+
+func (g gen2) check(ctx context.Context, channel int) error {
+	_, err := g.state(ctx, channel)
+	return err
+}

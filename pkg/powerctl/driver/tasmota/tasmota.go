@@ -337,3 +337,24 @@ func (e *endpoint) powerDraw(ctx context.Context) (*float64, error) {
 	}
 	return &watts, nil
 }
+
+// Check asks each channel for its power state. A relay the device does not
+// have answers without a POWER<channel> key.
+func (c *Controller) Check(ctx context.Context, channels []string) error {
+	for _, channel := range channels {
+		identifier, err := parseChannel(channel)
+		if err != nil {
+			return err
+		}
+		probe := &endpoint{controller: c, channel: identifier}
+		cmnd := fmt.Sprintf("Power%d", identifier)
+		response, err := c.command(ctx, cmnd)
+		if err == nil {
+			_, err = probe.powerFrom(response, cmnd)
+		}
+		if err != nil {
+			return fmt.Errorf("channel %d: %w", identifier, err)
+		}
+	}
+	return nil
+}

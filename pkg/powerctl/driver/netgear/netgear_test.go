@@ -24,6 +24,7 @@ type fakeClient struct {
 	updates       [][]gonetgear.POEPortUpdate
 	settings      gonetgear.POEPortSettings
 	status        gonetgear.POEPortStatus
+	allStatus     []gonetgear.POEPortStatus
 }
 
 func (f *fakeClient) record(call string) error {
@@ -86,7 +87,7 @@ func (f *fakeClient) UpdatePorts(_ context.Context, updates ...gonetgear.POEPort
 }
 
 func (f *fakeClient) AllStatus(context.Context) ([]gonetgear.POEPortStatus, error) {
-	return nil, f.record("AllStatus")
+	return f.allStatus, f.record("AllStatus")
 }
 
 type fakeClock struct{ slept []time.Duration }
@@ -339,6 +340,51 @@ func TestNetgearOperations(t *testing.T) {
 		results := h.controller.(powerctl.PowerBatcher).SetPowerMany(ctx, []string{"2", "3"}, false)
 		if results["2"] == nil || results["3"] == nil {
 			t.Errorf("results = %v", results)
+		}
+	})
+}
+
+func portsOf(ports ...int) []gonetgear.POEPortStatus {
+	statuses := make([]gonetgear.POEPortStatus, len(ports))
+	for index, port := range ports {
+		statuses[index] = gonetgear.POEPortStatus{PortID: port}
+	}
+	return statuses
+}
+
+func TestNetgearCheck(t *testing.T) {
+	ctx := context.Background()
+	t.Run("logs in and finds every port", func(t *testing.T) {
+		h := newHarness(t, passwordLookup)
+		h.client.allStatus = portsOf(1, 2, 3, 4)
+		if err := h.controller.(powerctl.Checker).Check(ctx, []string{"2", "4"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.client.recorded(); !reflect.DeepEqual(got, []string{"Login(secret)", "AllStatus"}) {
+			t.Errorf("calls = %v", got)
+		}
+	})
+	t.Run("missing port is named", func(t *testing.T) {
+		h := newHarness(t, passwordLookup)
+		h.client.allStatus = portsOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+		err := h.controller.(powerctl.Checker).Check(ctx, []string{"3", "11", "12"})
+		if err == nil || !strings.Contains(err.Error(), "port 11") || !strings.Contains(err.Error(), "port 12") || strings.Contains(err.Error(), "port 3,") {
+			t.Errorf("error = %v", err)
+		}
+	})
+	t.Run("login failure", func(t *testing.T) {
+		h := newHarness(t, passwordLookup)
+		h.client.failures["Login(secret)"] = []error{errors.New("bad password")}
+		err := h.controller.(powerctl.Checker).Check(ctx, []string{"1"})
+		if err == nil || !strings.Contains(err.Error(), "bad password") {
+			t.Errorf("error = %v", err)
+		}
+	})
+	t.Run("unset password names the variable", func(t *testing.T) {
+		h := newHarness(t, func(string) (string, bool) { return "", false })
+		err := h.controller.(powerctl.Checker).Check(ctx, []string{"1"})
+		if err == nil || !strings.Contains(err.Error(), "SW_PASSWORD") {
+			t.Errorf("error = %v", err)
 		}
 	})
 }

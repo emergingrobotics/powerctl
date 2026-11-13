@@ -113,3 +113,8 @@ func (g gen1) cycle(ctx context.Context, channel int, offFor time.Duration) erro
 	}
 	return nil
 }
+
+func (g gen1) check(ctx context.Context, channel int) error {
+	_, err := g.relay(ctx, channel, "")
+	return err
+}

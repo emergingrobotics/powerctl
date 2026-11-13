@@ -349,3 +349,19 @@ func TestKaufStateColorModes(t *testing.T) {
 		})
 	}
 }
+
+func TestKaufCheck(t *testing.T) {
+	ctx := context.Background()
+	bulb, address := newBulb(t, `{"state":"ON"}`)
+	if err := kauf.New(address).Check(ctx, []string{"kauf_bulb"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := bulb.all(); len(got) != 1 || got[0].method != http.MethodGet || got[0].uri != "/light/kauf_bulb" {
+		t.Errorf("requests = %+v", got)
+	}
+	bulb.status = http.StatusNotFound
+	err := kauf.New(address).Check(ctx, []string{"kauf_bulb"})
+	if err == nil || !strings.Contains(err.Error(), "kauf_bulb") || !strings.Contains(err.Error(), "404") {
+		t.Errorf("error = %v", err)
+	}
+}

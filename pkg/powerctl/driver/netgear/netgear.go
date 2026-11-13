@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -252,4 +253,33 @@ func (e *endpoint) Cycle(ctx context.Context, offFor time.Duration) error {
 		return err
 	}
 	return e.SetPower(ctx, true)
+}
+
+// Check logs in if needed, then requires AllStatus to list every port. The
+// error names all missing ports so one run shows the whole mistake.
+func (c *Controller) Check(ctx context.Context, channels []string) error {
+	return c.run(ctx, func(client poeClient) error {
+		statuses, err := client.AllStatus(ctx)
+		if err != nil {
+			return err
+		}
+		present := make(map[int]bool, len(statuses))
+		for _, status := range statuses {
+			present[status.PortID] = true
+		}
+		var missing []string
+		for _, channel := range channels {
+			port, err := parseChannel(channel)
+			if err != nil {
+				return err
+			}
+			if !present[port] {
+				missing = append(missing, fmt.Sprintf("port %d", port))
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("switch reports %d ports but config uses missing %s", len(statuses), strings.Join(missing, ", "))
+		}
+		return nil
+	})
 }

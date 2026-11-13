@@ -294,3 +294,13 @@ func (e *endpoint) State(ctx context.Context) (powerctl.State, error) {
 	}
 	return state, nil
 }
+
+// Check requires every configured light entity to answer a GET with 200.
+func (c *Controller) Check(ctx context.Context, channels []string) error {
+	for _, entity := range channels {
+		if err := c.send(ctx, http.MethodGet, entity, "", "", nil); err != nil {
+			return fmt.Errorf("entity %q: %w", entity, err)
+		}
+	}
+	return nil
+}

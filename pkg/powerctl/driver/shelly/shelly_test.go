@@ -476,3 +476,57 @@ func TestShellyEndpointRejectsBadChannel(t *testing.T) {
 		t.Error("want error")
 	}
 }
+
+func TestShellyCheck(t *testing.T) {
+	ctx := context.Background()
+	t.Run("gen1 reads relay status only", func(t *testing.T) {
+		log := &requestLog{}
+		server := gen1Server(log, nil)
+		defer server.Close()
+		controller := shelly.New(addressOf(server), shelly.WithHTTPClient(server.Client()))
+		if err := controller.Check(ctx, []string{"0"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := log.all(); len(got) != 2 || got[0] != "/shelly" || got[1] != "/relay/0" {
+			t.Errorf("requests = %v", got)
+		}
+		err := controller.Check(ctx, []string{"0", "7"})
+		if err == nil || !strings.Contains(err.Error(), "channel 7") {
+			t.Errorf("missing relay error = %v", err)
+		}
+	})
+	t.Run("gen2 reads Switch.GetStatus per channel", func(t *testing.T) {
+		log := &requestLog{}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			log.add(r)
+			switch {
+			case r.URL.Path == "/shelly":
+				_, _ = w.Write([]byte(`{"gen":2}`))
+			case r.URL.Path == "/rpc/Switch.GetStatus" && r.URL.Query().Get("id") != "5":
+				_, _ = w.Write([]byte(`{"output":true}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+		controller := shelly.New(addressOf(server), shelly.WithHTTPClient(server.Client()))
+		if err := controller.Check(ctx, []string{"0", "1"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := log.all(); len(got) != 3 || got[1] != "/rpc/Switch.GetStatus?id=0" || got[2] != "/rpc/Switch.GetStatus?id=1" {
+			t.Errorf("requests = %v", got)
+		}
+		err := controller.Check(ctx, []string{"5"})
+		if err == nil || !strings.Contains(err.Error(), "channel 5") {
+			t.Errorf("error = %v", err)
+		}
+	})
+	t.Run("detection failure", func(t *testing.T) {
+		server := httptest.NewServer(http.NotFoundHandler())
+		defer server.Close()
+		err := shelly.New(addressOf(server), shelly.WithHTTPClient(server.Client())).Check(ctx, []string{"0"})
+		if err == nil || !strings.Contains(err.Error(), "detect generation") {
+			t.Errorf("error = %v", err)
+		}
+	})
+}
