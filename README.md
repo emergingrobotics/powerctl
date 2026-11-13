@@ -255,7 +255,12 @@ For a built-in action on a group, every member is still attempted. For a named g
 ### Shell completion
 
 ```sh
-source <(pctl completion bash)
+# bash (add to ~/.bashrc); eval rather than source <(...), which bash 3.2 on macOS ignores
+eval "$(pctl completion bash)"
+# zsh (add to ~/.zshrc, after compinit)
+source <(pctl completion zsh)
+# fish
+pctl completion fish | source
 ```
 
 Completion includes thing, group, color and level names from your config.

@@ -125,6 +125,19 @@ func TestCompletionScripts(t *testing.T) {
 		})
 	}
 
+	// macOS ships bash 3.2, which has no mapfile.
+	t.Run("bash script avoids bash 4 builtins", func(t *testing.T) {
+		environment, _ := fakeEnvironment(t, "", "")
+		stdout, _, code := runForTest(t, environment, "completion", "bash")
+		requireEqual(t, code, 0)
+		for _, builtin := range []string{"mapfile", "readarray"} {
+			if strings.Contains(stdout, builtin) {
+				t.Errorf("bash script uses %s:\n%s", builtin, stdout)
+			}
+		}
+		requireContains(t, stdout, "while IFS= read -r", `COMPREPLY+=("$`)
+	})
+
 	t.Run("unknown shell", func(t *testing.T) {
 		environment, _ := fakeEnvironment(t, "", "")
 		_, _, code := runForTest(t, environment, "completion", "tcsh")

@@ -17,15 +17,15 @@ var (
 )
 
 // Each script hands the words typed so far, current word last, to
-// "pctl __complete" so candidates always come from the live config.
+// "pctl __complete" so candidates always come from the live config. The bash
+// script sticks to bash 3.2, the version macOS ships.
 var completionScripts = map[string]string{
 	"bash": `_pctl_complete() {
-    local candidates
-    candidates=$(pctl __complete "${COMP_WORDS[@]:1:$COMP_CWORD}" 2>/dev/null)
+    local line
     COMPREPLY=()
-    if [[ -n "$candidates" ]]; then
-        mapfile -t COMPREPLY <<< "$candidates"
-    fi
+    while IFS= read -r line; do
+        COMPREPLY+=("$line")
+    done < <(pctl __complete "${COMP_WORDS[@]:1:$COMP_CWORD}" 2>/dev/null)
 }
 complete -F _pctl_complete pctl
 `,
