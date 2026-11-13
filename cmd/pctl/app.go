@@ -106,15 +106,11 @@ func run(ctx context.Context, args []string, env Environment) int {
 		}
 		return ExitOK
 	}
-	return a.runTarget(ctx, words)
-}
-
-// runTarget is the single place Task 18 replaces with target-action handling.
-func (a *app) runTarget(_ context.Context, words []string) int {
-	if _, err := a.loadManager(); err != nil {
-		return reportError(a.env, err)
+	manager, err := a.loadManager()
+	if err != nil {
+		return reportError(env, err)
 	}
-	return reportError(a.env, fmt.Errorf("%w: target %q: target actions are not implemented yet", errUsage, words[0]))
+	return a.runTarget(ctx, manager, words)
 }
 
 func reportError(env Environment, err error) int {
@@ -168,21 +164,27 @@ func (a *app) loadManager() (*powerctl.Manager, error) {
 }
 
 func runVersion(_ context.Context, a *app, _ []string) error {
-	return a.printer.Result(fmt.Sprintf("pctl %s\n", version), map[string]string{"version": version})
+	return a.printer.Query(fmt.Sprintf("pctl %s\n", version), map[string]string{"version": version})
 }
 
 func runConfigPath(_ context.Context, a *app, _ []string) error {
-	cfg, err := a.loadConfig()
+	located, err := a.locator().Resolve(a.options.ConfigPath, a.options.GroupsPath)
 	if err != nil {
 		return err
 	}
-	groups := cfg.Paths.Groups
+	// Paths must print even for a config that fails validation, since that is
+	// when someone needs to know which file was read.
+	paths, err := config.ResolvePaths(located)
+	if err != nil {
+		return err
+	}
+	groups := paths.Groups
 	if groups == "" {
 		groups = "(none)"
 	}
-	return a.printer.Result(
-		fmt.Sprintf("config: %s\ngroups: %s\n", cfg.Paths.Config, groups),
-		map[string]string{"config": cfg.Paths.Config, "groups": cfg.Paths.Groups},
+	return a.printer.Query(
+		fmt.Sprintf("config: %s\ngroups: %s\n", paths.Config, groups),
+		map[string]string{"config": paths.Config, "groups": paths.Groups},
 	)
 }
 

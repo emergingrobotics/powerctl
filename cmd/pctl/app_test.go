@@ -133,11 +133,26 @@ func TestRunFoundation(t *testing.T) {
 		}
 	})
 
-	t.Run("quiet suppresses output", func(t *testing.T) {
+	t.Run("quiet does not suppress query output", func(t *testing.T) {
 		env, _ := fakeEnvironment(t, "", "")
 		stdout, _, code := runForTest(t, env, "-q", "config", "path")
 		requireEqual(t, code, 0)
-		requireEqual(t, stdout, "")
+		if !strings.Contains(stdout, "config: ") {
+			t.Fatalf("stdout = %q", stdout)
+		}
+		stdout, _, code = runForTest(t, env, "-q", "version")
+		requireEqual(t, code, 0)
+		requireEqual(t, stdout, "pctl dev\n")
+	})
+
+	t.Run("config path with invalid config", func(t *testing.T) {
+		env, _ := fakeEnvironment(t, "version: 1\nbogus_key: true\ngroups_file: fake-groups.yaml\n", "")
+		stdout, stderr, code := runForTest(t, env, "config", "path")
+		requireEqual(t, code, 0)
+		want := "config: " + env.Getenv("PCTL_CONFIG") + "\ngroups: " + filepath.Join(filepath.Dir(env.Getenv("PCTL_CONFIG")), "fake-groups.yaml") + "\n"
+		if stdout != want {
+			t.Fatalf("stdout = %q want %q stderr = %q", stdout, want, stderr)
+		}
 	})
 
 	t.Run("no args", func(t *testing.T) {
@@ -180,15 +195,6 @@ func TestRunFoundation(t *testing.T) {
 		_, stderr, code := runForTest(t, env, "--bogus")
 		requireEqual(t, code, ExitUsage)
 		if !strings.HasPrefix(stderr, "pctl:") {
-			t.Fatalf("stderr = %q", stderr)
-		}
-	})
-
-	t.Run("target is not implemented yet", func(t *testing.T) {
-		env, _ := fakeEnvironment(t, "", "")
-		_, stderr, code := runForTest(t, env, "dgx2", "off")
-		requireEqual(t, code, ExitUsage)
-		if !strings.Contains(stderr, "not implemented") {
 			t.Fatalf("stderr = %q", stderr)
 		}
 	})

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Load reads the main config and the groups file. It performs no network
@@ -18,7 +20,7 @@ func Load(paths Paths) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", paths.Config, err)
 	}
 
-	groupsPath, err := resolveGroupsPath(paths, cfg)
+	groupsPath, err := resolveGroupsPath(paths, cfg.GroupsFile)
 	if err != nil {
 		return nil, err
 	}
@@ -43,13 +45,13 @@ func Load(paths Paths) (*Config, error) {
 
 // resolveGroupsPath returns "" when no groups file applies. Explicit
 // choices must exist; the sibling and system defaults are optional.
-func resolveGroupsPath(paths Paths, cfg *Config) (string, error) {
+func resolveGroupsPath(paths Paths, groupsFile string) (string, error) {
 	if paths.Groups != "" {
 		return requireFile(paths.Groups)
 	}
 	configDirectory := filepath.Dir(paths.Config)
-	if cfg.GroupsFile != "" {
-		path := cfg.GroupsFile
+	if groupsFile != "" {
+		path := groupsFile
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(configDirectory, path)
 		}
@@ -61,6 +63,31 @@ func resolveGroupsPath(paths Paths, cfg *Config) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// groupsFileSetting holds only the one key ResolvePaths needs, decoded without
+// strictness so that an otherwise invalid config still yields its paths.
+type groupsFileSetting struct {
+	GroupsFile string `yaml:"groups_file"`
+}
+
+// ResolvePaths fills in the groups file path the same way Load does, without
+// decoding or validating the rest of the config.
+func ResolvePaths(paths Paths) (Paths, error) {
+	data, err := os.ReadFile(paths.Config)
+	if err != nil {
+		return Paths{}, fmt.Errorf("config: %w", err)
+	}
+	var setting groupsFileSetting
+	if err := yaml.Unmarshal(data, &setting); err != nil {
+		return Paths{}, fmt.Errorf("%s: %w", paths.Config, err)
+	}
+	groupsPath, err := resolveGroupsPath(paths, setting.GroupsFile)
+	if err != nil {
+		return Paths{}, err
+	}
+	paths.Groups = groupsPath
+	return paths, nil
 }
 
 func requireFile(path string) (string, error) {
