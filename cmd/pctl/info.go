@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -20,6 +21,12 @@ type jsonThing struct {
 	Capabilities []string `json:"capabilities"`
 	Protect      string   `json:"protect"`
 	Description  string   `json:"description,omitempty"`
+}
+
+// jsonListing is the JSON form of pctl list: every thing and every group.
+type jsonListing struct {
+	Things []jsonThing        `json:"things"`
+	Groups []jsonGroupSummary `json:"groups"`
 }
 
 type jsonGroupSummary struct {
@@ -92,17 +99,44 @@ func (a *app) cmdList() int {
 	var text strings.Builder
 	writer := newColumnWriter(&text)
 	fmt.Fprintln(writer, "NAME\tALIASES\tLOCATION\tCAPABILITIES\tPROTECT")
-	value := make([]jsonThing, len(things))
+	value := jsonListing{Things: make([]jsonThing, len(things))}
 	for index, thing := range things {
 		capabilities := thing.Capabilities.Names()
 		aliases := append([]string{}, thing.Aliases...)
 		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", thing.Name, joinOrDash(aliases), thing.Location, joinOrDash(capabilities), thing.Protect)
-		value[index] = jsonThing{
+		value.Things[index] = jsonThing{
 			Name: thing.Name, Aliases: aliases, Location: thing.Location,
 			Capabilities: capabilities, Protect: string(thing.Protect), Description: thing.Description,
 		}
 	}
+	// A tabwriter over a strings.Builder cannot fail to write.
+	if err := writer.Flush(); err != nil {
+		panic(err)
+	}
+	value.Groups = groupSummaries(manager.Config())
+	if len(value.Groups) > 0 {
+		text.WriteString("\n")
+		writer = newColumnWriter(&text)
+		fmt.Fprintln(writer, "GROUP\tMEMBERS\tACTIONS")
+		writeGroupSummaries(writer, value.Groups)
+	}
 	return a.printTable(writer, &text, value)
+}
+
+// groupSummaries lists every group, sorted by name, with its flattened members.
+func groupSummaries(cfg *config.Config) []jsonGroupSummary {
+	names := sortedKeys(cfg.Groups)
+	summaries := make([]jsonGroupSummary, len(names))
+	for index, name := range names {
+		summaries[index] = jsonGroupSummary{Name: name, Members: cfg.FlattenGroup(name), Actions: sortedKeys(cfg.Groups[name].Actions)}
+	}
+	return summaries
+}
+
+func writeGroupSummaries(writer io.Writer, summaries []jsonGroupSummary) {
+	for _, summary := range summaries {
+		fmt.Fprintf(writer, "%s\t%s\t%s\n", summary.Name, joinOrDash(summary.Members), joinOrDash(summary.Actions))
+	}
 }
 
 func (a *app) cmdGroups(words []string) int {
@@ -116,16 +150,10 @@ func (a *app) cmdGroups(words []string) int {
 	if len(words) == 1 {
 		return a.printGroupDetail(cfg, words[0])
 	}
-	names := sortedKeys(cfg.Groups)
 	var text strings.Builder
 	writer := newColumnWriter(&text)
-	value := make([]jsonGroupSummary, len(names))
-	for index, name := range names {
-		members := cfg.FlattenGroup(name)
-		actions := sortedKeys(cfg.Groups[name].Actions)
-		fmt.Fprintf(writer, "%s\t%s\t%s\n", name, joinOrDash(members), joinOrDash(actions))
-		value[index] = jsonGroupSummary{Name: name, Members: members, Actions: actions}
-	}
+	value := groupSummaries(cfg)
+	writeGroupSummaries(writer, value)
 	return a.printTable(writer, &text, value)
 }
 

@@ -206,7 +206,7 @@ Absolute levels are 1 to 100; use `off` instead of 0. Relative levels clamp to t
 
 | Command | Purpose |
 |---|---|
-| `pctl list` | List every thing with its controller, channel and capabilities |
+| `pctl list` | List every thing (aliases, controller and channel, capabilities, protection) and every group; JSON is `{"things": [...], "groups": [...]}` |
 | `pctl status [target...]` | Read state; everything when no target is given |
 | `pctl groups [group]` | List groups, or show one group's actions and steps |
 | `pctl colors` | List named colors |

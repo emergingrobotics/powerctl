@@ -71,17 +71,38 @@ func TestInfoCommands(t *testing.T) {
 		env, _ := fakeEnvironment(t, "", "")
 		stdout, _, code := runForTest(t, env, "list")
 		requireEqual(t, code, 0)
-		requireSqueezedContains(t, stdout, "NAME ALIASES LOCATION CAPABILITIES PROTECT", "xt5i xt5,bench-xt tswitch1:2 power,cycle never")
+		requireSqueezedContains(t, stdout, "NAME ALIASES LOCATION CAPABILITIES PROTECT", "xt5i xt5,bench-xt tswitch1:2 power,cycle never",
+			"GROUP MEMBERS ACTIONS", "bench bench-strip,desk-lamp,hd225,ls445,xt5i reboot-players,shutdown,startup", "lab-players hd225,ls445,xt5i -")
+	})
+
+	t.Run("list without groups has no groups section", func(t *testing.T) {
+		env, _ := fakeEnvironment(t, "", "version: 1\ngroups: {}\n")
+		stdout, _, code := runForTest(t, env, "list")
+		requireEqual(t, code, 0)
+		if strings.Contains(stdout, "GROUP") {
+			t.Errorf("groups section printed with no groups:\n%s", stdout)
+		}
 	})
 
 	t.Run("list json", func(t *testing.T) {
 		env, _ := fakeEnvironment(t, "", "")
 		stdout, _, code := runForTest(t, env, "-o", "json", "list")
 		requireEqual(t, code, 0)
-		var things []map[string]any
-		if err := json.Unmarshal([]byte(stdout), &things); err != nil {
+		var listing struct {
+			Things []map[string]any
+			Groups []struct {
+				Name    string
+				Members []string
+				Actions []string
+			}
+		}
+		if err := json.Unmarshal([]byte(stdout), &listing); err != nil {
 			t.Fatal(err)
 		}
+		requireEqual(t, len(listing.Groups), 3)
+		requireEqual(t, listing.Groups[0].Name, "ai-rack")
+		requireEqual(t, len(listing.Groups[1].Actions), 3)
+		things := listing.Things
 		requireEqual(t, len(things), 9)
 		for _, thing := range things {
 			if thing["name"] == "xt5i" {
