@@ -261,8 +261,10 @@ func needsAuthorization(operation Operation) bool {
 	return false
 }
 
-// resolveFromState reads device state, concurrently and each under the
-// Manager timeout, for toggles and relative levels.
+// resolveFromState reads device state, each read under the Manager timeout,
+// for toggles and relative levels. Like Execute, it reads one controller's
+// things one at a time under that controller's lock, and controllers in
+// parallel, at most m.concurrency at once.
 func (m *Manager) resolveFromState(ctx context.Context, operations []Operation) {
 	var needing []int
 	toggling := false
@@ -284,15 +286,29 @@ func (m *Manager) resolveFromState(ctx context.Context, operations []Operation) 
 		err   error
 	}
 	readings := make([]reading, len(needing))
+	positionsByController := map[string][]int{}
+	var controllerOrder []string
+	for position, index := range needing {
+		controller := operations[index].Thing.Controller
+		if _, known := positionsByController[controller]; !known {
+			controllerOrder = append(controllerOrder, controller)
+		}
+		positionsByController[controller] = append(positionsByController[controller], position)
+	}
 	slots := make(chan struct{}, m.concurrency)
 	var group sync.WaitGroup
-	for position, index := range needing {
+	for _, controller := range controllerOrder {
 		group.Add(1)
 		go func() {
 			defer group.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			readings[position].state, readings[position].err = m.readState(ctx, operations[index].Thing.Name)
+			lock := m.controllerLocks[controller]
+			lock.Lock()
+			defer lock.Unlock()
+			for _, position := range positionsByController[controller] {
+				readings[position].state, readings[position].err = m.readState(ctx, operations[needing[position]].Thing.Name)
+			}
 		}()
 	}
 	group.Wait()

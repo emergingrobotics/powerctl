@@ -115,6 +115,17 @@ func TestPlanToggle(t *testing.T) {
 			t.Errorf("unresolved toggle of protected thing needs authorization")
 		}
 	})
+	t.Run("state reads serialize per controller", func(t *testing.T) {
+		manager, recorder := newFakeManager(t)
+		recorder.SetDelay(callDelay)
+		assertKinds(t, planOf(t, manager, "lab-players", powerctl.Toggle(), true), players, powerctl.OpOn)
+		if got := recorder.MaxConcurrent("tswitch1"); got != 1 {
+			t.Errorf("MaxConcurrent(tswitch1) = %d, want 1", got)
+		}
+		if got := recorder.MaxConcurrentOverall(); got < 2 {
+			t.Errorf("MaxConcurrentOverall = %d, want at least 2 (different controllers in parallel)", got)
+		}
+	})
 	t.Run("protected thing", func(t *testing.T) {
 		manager, recorder := newFakeManager(t)
 		off := planOf(t, manager, "dgx2", powerctl.Toggle(), true).Operations[0]
