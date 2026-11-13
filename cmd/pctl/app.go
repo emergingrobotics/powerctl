@@ -50,18 +50,34 @@ type app struct {
 type command struct {
 	name    string
 	summary string
-	run     func(ctx context.Context, a *app, words []string) error
+	run     func(ctx context.Context, a *app, words []string) int
 }
 
 // errUsage marks errors that exit with ExitUsage; every error does today, but
 // later tasks need to tell it apart from ExitFailure and ExitRefused.
 var errUsage = errors.New("usage")
 
+// failing adapts a handler that reports a single error; any error exits with ExitUsage.
+func failing(handler func(ctx context.Context, a *app, words []string) error) func(context.Context, *app, []string) int {
+	return func(ctx context.Context, a *app, words []string) int {
+		if err := handler(ctx, a, words); err != nil {
+			return reportError(a.env, err)
+		}
+		return ExitOK
+	}
+}
+
 func commandTable() []command {
 	return []command{
-		{name: "help", summary: "show this help", run: runHelp},
-		{name: "version", summary: "print version information", run: runVersion},
-		{name: "config path", summary: "print the resolved config and groups file paths", run: runConfigPath},
+		{name: "help", summary: "show this help", run: failing(runHelp)},
+		{name: "version", summary: "print version information", run: failing(runVersion)},
+		{name: "config path", summary: "print the resolved config and groups file paths", run: failing(runConfigPath)},
+		{name: "config validate", summary: "validate config and groups files, no network", run: func(_ context.Context, a *app, _ []string) int { return a.cmdConfigValidate() }},
+		{name: "status", summary: "read state of things or targets (all when none given)", run: func(ctx context.Context, a *app, words []string) int { return a.cmdStatus(ctx, words) }},
+		{name: "list", summary: "list every thing", run: func(_ context.Context, a *app, _ []string) int { return a.cmdList() }},
+		{name: "groups", summary: "list groups, or show one group's actions", run: func(_ context.Context, a *app, words []string) int { return a.cmdGroups(words) }},
+		{name: "colors", summary: "list named colors", run: func(_ context.Context, a *app, _ []string) int { return a.cmdColors() }},
+		{name: "levels", summary: "list named brightness levels", run: func(_ context.Context, a *app, _ []string) int { return a.cmdLevels() }},
 	}
 }
 
@@ -101,10 +117,7 @@ func run(ctx context.Context, args []string, env Environment) int {
 		return ExitUsage
 	}
 	if entry, rest, found := findCommand(words); found {
-		if err := entry.run(ctx, a, rest); err != nil {
-			return reportError(env, err)
-		}
-		return ExitOK
+		return entry.run(ctx, a, rest)
 	}
 	manager, err := a.loadManager()
 	if err != nil {
