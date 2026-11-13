@@ -56,6 +56,24 @@ func (l Locator) DefaultConfigPath() string {
 	return filepath.Join(base, "pctl", configFileName)
 }
 
+// InitPaths is where "pctl config init" writes: each file goes to its flag,
+// else its environment variable, else the config to DefaultConfigPath and
+// the groups file next to the config, where the search finds it.
+func (l Locator) InitPaths(configFlag, groupsFlag string) (configPath, groupsPath string) {
+	configPath = firstNonEmpty(configFlag, l.Getenv(configVariable), l.DefaultConfigPath())
+	groupsPath = firstNonEmpty(groupsFlag, l.Getenv(groupsVariable), filepath.Join(filepath.Dir(configPath), groupsFileName))
+	return configPath, groupsPath
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 // Resolve applies the main config search order. An explicit path (flag or
 // environment) is returned without an existence check so that Load reports
 // the missing file by name.

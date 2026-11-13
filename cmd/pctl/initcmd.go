@@ -25,15 +25,8 @@ var groupsTemplate string
 // anything is created, and creation uses O_EXCL so a concurrent init cannot
 // be clobbered either.
 func (a *app) cmdConfigInit() int {
-	configPath := a.options.ConfigPath
-	if configPath == "" {
-		configPath = a.locator().DefaultConfigPath()
-	}
+	configPath, groupsPath := a.locator().InitPaths(a.options.ConfigPath, a.options.GroupsPath)
 	siblingGroupsPath := filepath.Join(filepath.Dir(configPath), groupsFileName)
-	groupsPath := a.options.GroupsPath
-	if groupsPath == "" {
-		groupsPath = siblingGroupsPath
-	}
 
 	for _, path := range []string{configPath, groupsPath} {
 		if _, err := os.Lstat(path); err == nil {
@@ -59,7 +52,9 @@ func (a *app) cmdConfigInit() int {
 		return reportError(a.env, err)
 	}
 
-	if groupsPath != siblingGroupsPath {
+	// A groups path from PCTL_GROUPS is found again the same way; one from
+	// --groups is not, unless the user repeats the flag or sets the variable.
+	if a.options.GroupsPath != "" && groupsPath != siblingGroupsPath {
 		fmt.Fprintf(a.env.Stderr, "note: %s is not next to the config; pass --groups %s or set PCTL_GROUPS to use it\n", groupsPath, groupsPath)
 	}
 	text := fmt.Sprintf("wrote %s\nwrote %s\nedit them for your devices, then run `pctl config validate`\n", configPath, groupsPath)

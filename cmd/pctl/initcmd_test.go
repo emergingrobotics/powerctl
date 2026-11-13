@@ -126,6 +126,53 @@ func TestConfigInit(t *testing.T) {
 		}
 	})
 
+	t.Run("environment variables choose the paths when flags are absent", func(t *testing.T) {
+		env, defaultDirectory := initEnvironment(t)
+		target := t.TempDir()
+		configPath := filepath.Join(target, "a", "main.yaml")
+		groupsPath := filepath.Join(target, "b", "g.yaml")
+		variables := map[string]string{"PCTL_CONFIG": configPath, "PCTL_GROUPS": groupsPath}
+		env.Getenv = func(name string) string { return variables[name] }
+		stdout, stderr, code := runForTest(t, env, "config", "init")
+		requireEqual(t, code, 0)
+		requireEqual(t, stderr, "")
+		for _, path := range []string{configPath, groupsPath} {
+			requireMode(t, path, 0o600)
+			requireContains(t, stdout, "wrote "+path+"\n")
+		}
+		if _, err := os.Stat(defaultDirectory); !os.IsNotExist(err) {
+			t.Errorf("default directory was created: %v", err)
+		}
+	})
+
+	t.Run("PCTL_CONFIG alone puts groups next to it", func(t *testing.T) {
+		env, _ := initEnvironment(t)
+		configPath := filepath.Join(t.TempDir(), "main.yaml")
+		env.Getenv = func(name string) string {
+			if name == "PCTL_CONFIG" {
+				return configPath
+			}
+			return ""
+		}
+		_, _, code := runForTest(t, env, "config", "init")
+		requireEqual(t, code, 0)
+		requireMode(t, filepath.Join(filepath.Dir(configPath), "groups.yaml"), 0o600)
+	})
+
+	t.Run("flags win over environment variables", func(t *testing.T) {
+		env, _ := initEnvironment(t)
+		target := t.TempDir()
+		flagConfig := filepath.Join(target, "flag", "config.yaml")
+		variables := map[string]string{"PCTL_CONFIG": filepath.Join(target, "env", "config.yaml")}
+		env.Getenv = func(name string) string { return variables[name] }
+		_, _, code := runForTest(t, env, "--config", flagConfig, "config", "init")
+		requireEqual(t, code, 0)
+		requireMode(t, flagConfig, 0o600)
+		if _, err := os.Stat(filepath.Join(target, "env")); !os.IsNotExist(err) {
+			t.Errorf("environment path used despite the flag: %v", err)
+		}
+	})
+
 	t.Run("failed second write removes the first file", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root ignores directory permissions")
