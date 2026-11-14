@@ -3,7 +3,7 @@ module github.com/emergingrobotics/powerctl
 go 1.26.0
 
 require (
-	github.com/gherlein/go-netgear v0.0.10
+	github.com/gherlein/go-netgear v0.0.11
 	golang.org/x/term v0.48.0
 	gopkg.in/yaml.v3 v3.0.1
 )
