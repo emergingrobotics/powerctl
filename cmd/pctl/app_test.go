@@ -10,6 +10,7 @@ import (
 
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/powerctltest"
+	"github.com/emergingrobotics/powerctl/version"
 )
 
 const (
@@ -78,10 +79,17 @@ func runForTest(t *testing.T, env Environment, args ...string) (stdout, stderr s
 }
 
 func TestRunFoundation(t *testing.T) {
+	t.Run("--version prints the bare version", func(t *testing.T) {
+		env, _ := fakeEnvironment(t, "", "")
+		stdout, _, code := runForTest(t, env, "--version")
+		requireEqual(t, stdout, version.Version+"\n")
+		requireEqual(t, code, 0)
+	})
+
 	t.Run("version", func(t *testing.T) {
 		env, _ := fakeEnvironment(t, "", "")
 		stdout, _, code := runForTest(t, env, "version")
-		requireEqual(t, stdout, "pctl dev\n")
+		requireEqual(t, stdout, "pctl "+version.Version+"\n")
 		requireEqual(t, code, 0)
 	})
 
@@ -190,7 +198,7 @@ func TestRunFoundation(t *testing.T) {
 		}
 		stdout, _, code = runForTest(t, env, "-q", "version")
 		requireEqual(t, code, 0)
-		requireEqual(t, stdout, "pctl dev\n")
+		requireEqual(t, stdout, "pctl "+version.Version+"\n")
 	})
 
 	t.Run("config path with invalid config", func(t *testing.T) {

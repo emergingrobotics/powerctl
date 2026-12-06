@@ -41,13 +41,36 @@ Only linux/amd64 has been tested so far. Release archives are also produced for 
 
 ## Install
 
+Every method installs the same static `pctl`; `pctl --version` shows which
+version you have.
+
+### Debian and Ubuntu: install or upgrade in one step
+
+```sh
+arch=$(dpkg --print-architecture)   # amd64, arm64 or armhf (armv7)
+[ "$arch" = armhf ] && arch=armv7
+d=$(mktemp -d)
+gh release download -R emergingrobotics/powerctl -p "powerctl_*_linux_${arch}.deb" -D "$d"
+sudo apt install "$d"/powerctl_*_linux_${arch}.deb
+```
+
+This installs the newest release's `powerctl` package: `pctl` into `/usr/bin`,
+and this README into `/usr/share/doc/powerctl/`. The repository is private, so
+the download goes through an authenticated `gh` rather than `curl`. There is no
+apt repository yet, so run the same lines again to upgrade. `sudo apt remove
+powerctl` removes it. `make deb` builds the same packages from a checkout into
+`dist/`.
+
+If you also have a copy from `make install` (`~/bin/pctl`), remove it, or it
+may run instead of the packaged one: check with `type -a pctl`.
+
 ### Homebrew
 
 ```sh
 brew tap gherlein/tap
 brew trust gherlein/tap
 brew install powerctl
-pctl version
+pctl --version
 ```
 
 The trust step is required because Homebrew refuses to load formulae from an untrusted tap. This needs a published release and a public repository.
@@ -221,6 +244,8 @@ Absolute levels are 1 to 100; use `off` instead of 0. Relative levels clamp to t
 | `pctl config path` | Print the resolved config and groups file paths |
 | `pctl probe <address>` | Identify a device and print a config snippet |
 | `pctl completion bash\|zsh\|fish` | Print a shell completion script |
+| `pctl install-skill [--dir DIR] [-f]` | Install pctl's agent skill into the skills store (see [Agent skill](#agent-skill)) |
+| `pctl print-skill` | Print pctl's agent skill (`SKILL.md`) to stdout |
 | `pctl version` | Print the version |
 | `pctl help` | Print usage |
 
@@ -237,6 +262,7 @@ Absolute levels are 1 to 100; use `off` instead of 0. Relative levels clamp to t
 | `-v, --verbose` | Log requests, with credentials redacted |
 | `-q, --quiet` | Print nothing on success; failed and refused results still go to stderr |
 | `-h, --help` | Print usage |
+| `--version` | Print the bare version (`X.Y.Z`) and exit |
 
 ### Protected things
 
@@ -272,6 +298,28 @@ pctl completion fish | source
 
 Completion includes thing, group, color and level names from your config.
 
+### Agent skill
+
+`pctl` carries, inside the binary, an agent skill that teaches an AI coding
+agent to drive it. It follows the
+[Skill Self-Installation Specification](https://github.com/gherlein/skill-embedding-standard/blob/main/SKILL-INSTALL-SPEC.md),
+so it works with [skills-mapper](https://github.com/gherlein/sm) (`sm`):
+
+```sh
+pctl print-skill               # show it to an agent once; writes nothing
+pctl install-skill             # install it into the skills store
+pctl install-skill --force     # replace a copy that differs (an older pctl's, or one you edited)
+pctl install-skill --dir DIR   # install into DIR instead, for this run only
+sm sync                        # mirror the store into each agent's skills folder
+```
+
+The store is `$SM_DEFAULT_STORE_DIR` when set, else `~/skills`; the skill lands
+in its `pctl` folder. Neither command reads the config file or touches the
+network, so they work on a machine with no config. `install-skill` exits `0`
+when installed or already identical, `1` on a usage error (including an empty
+`--dir`), `2` when the store can't be written, and `3` when a different copy is
+there and `--force` wasn't given.
+
 ## Library usage
 
 `powerctl.New(cfg, registry, options...)` builds a `Manager` from a loaded config and a driver registry; `driver/all.Registry()` registers all four drivers. You can also use one driver directly, without any config file. [examples/basic](examples/basic/main.go) switches on a Shelly relay and reads it back:
@@ -303,8 +351,29 @@ The Netgear driver caches the switch's login token. When the switch rejects an e
 | Run one package or test | `make test PKG=./pkg/powerctl RUN=TestName` |
 | Vet and format check | `make check` |
 | Test against real devices (opt-in) | `make test-hardware` with `PCTL_HARDWARE_CONFIG` and `PCTL_HARDWARE_TARGETS` set |
-| Build release archives locally | `make release-snapshot` (writes `dist/`, publishes nothing) |
+| Build everything a release publishes, locally | `make snapshot` (writes `dist/`, publishes nothing); `make deb` also lists the `.deb` files |
 | Remove build output | `make clean` |
+
+### Releasing
+
+Releases are built by [GoReleaser](https://goreleaser.com) from
+`.goreleaser.yaml`: static binaries, one `.tar.gz` per platform, `.deb`
+packages for Linux amd64, arm64 and armv7, checksums, and the Homebrew formula
+pushed to [gherlein/homebrew-tap](https://github.com/gherlein/homebrew-tap).
+`version/VERSION` is the single source of truth for the version: it is embedded
+in the binary (`pctl --version`, `pctl version`).
+
+```sh
+make prereqs      # installs goreleaser if missing
+make snapshot     # builds everything into dist/ and publishes nothing
+```
+
+To release, set `version/VERSION` to the new `X.Y.Z`, commit it on `main`, and
+run `make release`. It refuses, changing nothing, unless the tree is clean, the
+branch is `main` and up to date with `origin/main`, and `vX.Y.Z` is not already
+on another commit. Then it tags HEAD `vX.Y.Z`, pushes `main` and the tag, and
+publishes. The GitHub token comes from `GITHUB_TOKEN` or `gh auth token`;
+`HOMEBREW_TAP_TOKEN` overrides it for the tap push only.
 
 ## Project structure
 
@@ -316,5 +385,8 @@ pkg/powerctl/credentials/  environment-variable credentials
 pkg/powerctl/driver/   netgear, shelly, tasmota and kauf drivers; all.Registry()
 pkg/powerctl/powerctltest/  fake driver for tests
 examples/basic/        library usage without a config file
+version/               VERSION (the release version) embedded as version.Version
+skill/pctl/            the agent skill embedded in pctl (install-skill, print-skill)
+internal/installskill/ writes the skill into the store (copy of gofi's; keep in step)
 VISION.md              design and decisions
 ```
