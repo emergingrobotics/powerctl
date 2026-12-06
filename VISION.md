@@ -164,6 +164,7 @@ controllers:
     type: netgear
     address: tswitch16.lab
     password_env: NETGEAR_PASSWORD_TSWITCH16
+    timeout: 20s          # optional; overrides defaults.timeout for this controller (-t overrides both)
 
   shelly-dgx2:
     type: shelly

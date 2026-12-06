@@ -330,11 +330,15 @@ func (m *Manager) resolveFromState(ctx context.Context, operations []Operation) 
 }
 
 func (m *Manager) readState(ctx context.Context, name string) (State, error) {
+	thing, err := m.Thing(name)
+	if err != nil {
+		return State{}, err
+	}
 	endpoint, err := m.Endpoint(name)
 	if err != nil {
 		return State{}, err
 	}
-	readContext, cancel := context.WithTimeout(ctx, m.timeout)
+	readContext, cancel := context.WithTimeout(ctx, m.timeoutFor(thing.Controller))
 	defer cancel()
 	return endpoint.State(readContext)
 }

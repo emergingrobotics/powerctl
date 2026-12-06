@@ -116,6 +116,8 @@ func TestParseConfigRejects(t *testing.T) {
 		{"bad alias", base + "things:\n  t: {controller: sw, aliases: [\"Bad Alias\"]}\n", "invalid name"},
 		{"channel list", base + "things:\n  t: {controller: sw, channel: [1,2]}\n", "channel"},
 		{"bad timeout", "version: 1\ndefaults: {timeout: soon}\n", "timeout"},
+		{"bad controller timeout", "version: 1\ncontrollers:\n  sw: {type: netgear, address: a, timeout: soon}\n", "timeout"},
+		{"zero controller timeout", "version: 1\ncontrollers:\n  sw: {type: netgear, address: a, timeout: 0s}\n", "timeout"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -149,5 +151,15 @@ func TestParseConfigControllerAddress(t *testing.T) {
 	inline := "version: 1\nthings:\n  lamp: {type: kauf, address: \"http://lamp.lab\"}\n"
 	if _, err := ParseConfig([]byte(inline)); err == nil || !strings.Contains(err.Error(), `"lamp"`) {
 		t.Errorf("inline scheme address error = %v, want one naming lamp", err)
+	}
+}
+
+func TestParseConfigControllerTimeout(t *testing.T) {
+	cfg := mustParse(t, []byte("version: 1\ncontrollers:\n  slow: {type: netgear, address: a, timeout: 20s}\n  fast: {type: netgear, address: b}\n"))
+	if got := cfg.Controllers["slow"].Timeout; got != 20*time.Second {
+		t.Errorf("slow timeout = %s, want 20s", got)
+	}
+	if got := cfg.Controllers["fast"].Timeout; got != 0 {
+		t.Errorf("fast timeout = %s, want 0 (use the default)", got)
 	}
 }

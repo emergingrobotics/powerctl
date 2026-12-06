@@ -251,7 +251,7 @@ func (m *Manager) runBatch(ctx context.Context, batcher PowerBatcher, operations
 		channels[position] = operations[index].Thing.Channel
 	}
 	on := operations[members[0]].Kind == OpOn
-	callContext, cancel := context.WithTimeout(ctx, m.timeout)
+	callContext, cancel := context.WithTimeout(ctx, m.timeoutFor(operations[members[0]].Thing.Controller))
 	defer cancel()
 	outcomes := batcher.SetPowerMany(callContext, channels, on)
 	for _, index := range members {
@@ -269,10 +269,11 @@ func (m *Manager) runOperation(ctx context.Context, controller Controller, opera
 	if err != nil {
 		return nil, err
 	}
+	timeout := m.timeoutFor(operation.Thing.Controller)
 	switch operation.Kind {
 	case OpStatus:
 		var state State
-		err := m.call(ctx, m.timeout, func(callContext context.Context) error {
+		err := m.call(ctx, timeout, func(callContext context.Context) error {
 			var readErr error
 			state, readErr = endpoint.State(callContext)
 			return readErr
@@ -282,11 +283,11 @@ func (m *Manager) runOperation(ctx context.Context, controller Controller, opera
 		}
 		return &state, nil
 	case OpOn, OpOff:
-		return nil, m.setPower(ctx, endpoint, operation.Kind == OpOn)
+		return nil, m.setPower(ctx, endpoint, operation.Kind == OpOn, timeout)
 	case OpCycle:
-		return nil, m.cycle(ctx, endpoint, operation.OffFor)
+		return nil, m.cycle(ctx, endpoint, operation.OffFor, timeout)
 	case OpSet:
-		return nil, m.applySetting(ctx, endpoint, operation.Setting)
+		return nil, m.applySetting(ctx, endpoint, operation.Setting, timeout)
 	}
 	panic(fmt.Sprintf("powerctl: cannot execute OpKind %d", operation.Kind))
 }
@@ -299,26 +300,26 @@ func (m *Manager) call(ctx context.Context, timeout time.Duration, device func(c
 	return device(callContext)
 }
 
-func (m *Manager) setPower(ctx context.Context, endpoint Endpoint, on bool) error {
-	return m.call(ctx, m.timeout, func(callContext context.Context) error { return endpoint.SetPower(callContext, on) })
+func (m *Manager) setPower(ctx context.Context, endpoint Endpoint, on bool, timeout time.Duration) error {
+	return m.call(ctx, timeout, func(callContext context.Context) error { return endpoint.SetPower(callContext, on) })
 }
 
 // cycle prefers the device's own cycle, whose deadline includes the off time.
 // Otherwise it switches off, waits on the Manager clock, and switches on.
-func (m *Manager) cycle(ctx context.Context, endpoint Endpoint, offFor time.Duration) error {
+func (m *Manager) cycle(ctx context.Context, endpoint Endpoint, offFor, timeout time.Duration) error {
 	if cycler, native := endpoint.(Cycler); native {
-		return m.call(ctx, m.timeout+offFor, func(callContext context.Context) error { return cycler.Cycle(callContext, offFor) })
+		return m.call(ctx, timeout+offFor, func(callContext context.Context) error { return cycler.Cycle(callContext, offFor) })
 	}
 	if offFor == 0 {
 		offFor = DefaultCycleOffTime
 	}
-	if err := m.setPower(ctx, endpoint, false); err != nil {
+	if err := m.setPower(ctx, endpoint, false, timeout); err != nil {
 		return fmt.Errorf("cycle off: %w", err)
 	}
 	if err := m.clock.Sleep(ctx, offFor); err != nil {
 		return fmt.Errorf("cycle interrupted while off: %w", err)
 	}
-	if err := m.setPower(ctx, endpoint, true); err != nil {
+	if err := m.setPower(ctx, endpoint, true, timeout); err != nil {
 		return fmt.Errorf("cycle on, left off: %w", err)
 	}
 	return nil
@@ -326,13 +327,13 @@ func (m *Manager) cycle(ctx context.Context, endpoint Endpoint, offFor time.Dura
 
 // applySetting sets brightness before color, matching the order the user
 // reads them in.
-func (m *Manager) applySetting(ctx context.Context, endpoint Endpoint, setting Setting) error {
+func (m *Manager) applySetting(ctx context.Context, endpoint Endpoint, setting Setting, timeout time.Duration) error {
 	if level := setting.Level; level != nil {
 		dimmer, supported := endpoint.(Dimmer)
 		if !supported {
 			return errors.New("endpoint does not support brightness")
 		}
-		if err := m.call(ctx, m.timeout, func(callContext context.Context) error {
+		if err := m.call(ctx, timeout, func(callContext context.Context) error {
 			return dimmer.SetBrightness(callContext, level.Percent)
 		}); err != nil {
 			return fmt.Errorf("set brightness %s: %w", level, err)
@@ -347,7 +348,7 @@ func (m *Manager) applySetting(ctx context.Context, endpoint Endpoint, setting S
 		if !supported {
 			return errors.New("endpoint does not support color")
 		}
-		if err := m.call(ctx, m.timeout, func(callContext context.Context) error {
+		if err := m.call(ctx, timeout, func(callContext context.Context) error {
 			return colorer.SetColor(callContext, *color.RGB)
 		}); err != nil {
 			return fmt.Errorf("set color %s: %w", color, err)
@@ -358,7 +359,7 @@ func (m *Manager) applySetting(ctx context.Context, endpoint Endpoint, setting S
 	if !supported {
 		return errors.New("endpoint does not support color temperature")
 	}
-	if err := m.call(ctx, m.timeout, func(callContext context.Context) error {
+	if err := m.call(ctx, timeout, func(callContext context.Context) error {
 		return temperer.SetColorTemperature(callContext, *color.Kelvin)
 	}); err != nil {
 		return fmt.Errorf("set color temperature %s: %w", color, err)

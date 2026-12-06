@@ -105,7 +105,7 @@ pctl -o json status xt5i hd225
 | `-o, --output text\|json` | `json` for parsing |
 | `-n, --dry-run` | Print planned operations, touch nothing |
 | `-f, --force` | Allow off/cycle on protected things without prompting |
-| `-t, --timeout <dur>` | Per-operation timeout (default 5s) |
+| `-t, --timeout <dur>` | Per-operation timeout (default 5s); overrides every controller's `timeout` |
 | `-v, --verbose` | Log requests (credentials redacted) — use when debugging |
 | `-q, --quiet` | Silent on success; failures/refusals still go to stderr |
 
@@ -224,7 +224,9 @@ named levels.
 - **Unknown target** — run `pctl list`; pctl suggests close matches.
 - **Capability error on a lighting action** — the thing (or a group member) is
   a plain plug or PoE port; only power actions apply.
-- **Timeouts** — device offline or slow; retry with `-t 15s -v`.
+- **Timeouts** — device offline or slow; retry with `-t 15s -v`. A device that
+  is always slow (GS30x Netgear switches take ~2.5s per page) should get its own
+  `timeout: 20s` under its controller in the config instead of a global raise.
 - **Netgear auth** — the login token is cached under
   `$XDG_CACHE_HOME/pctl/netgear/`; expired sessions re-login automatically.
   Persistent failures: check the `password_env` variable is exported.
