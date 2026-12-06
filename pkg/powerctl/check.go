@@ -65,7 +65,7 @@ func (m *Manager) checkController(ctx context.Context, name string, channels []s
 	if err != nil {
 		return err
 	}
-	checkContext, cancel := context.WithTimeout(ctx, m.timeout)
+	checkContext, cancel := context.WithTimeout(ctx, m.timeoutFor(name))
 	defer cancel()
 	if checker, supported := controller.(Checker); supported {
 		return checker.Check(checkContext, channels)

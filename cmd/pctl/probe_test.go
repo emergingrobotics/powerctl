@@ -34,6 +34,8 @@ func probeDevice(t *testing.T, handler http.HandlerFunc) string {
 	return strings.TrimPrefix(server.URL, "http://")
 }
 
+const kaufEvents = "event: ping\ndata: {}\n\nevent: state\ndata: {\"id\":\"light-kauf_bulb_59629d\"}\n\n"
+
 // answering serves body at path and 404 everywhere else.
 func answering(path, body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +65,7 @@ func TestProbeCommand(t *testing.T) {
 		requireEqual(t, code, 0)
 		requireContains(t, stdout, "type: tasmota")
 
-		kaufAddress := probeDevice(t, answering("/light/kauf_bulb", `{"id":"light-kauf_bulb"}`))
+		kaufAddress := probeDevice(t, answering("/events", kaufEvents))
 		stdout, _, code = runForTest(t, probeEnvironment(t), "probe", kaufAddress)
 		requireEqual(t, code, 0)
 		requireContains(t, stdout, "type: kauf")
@@ -77,7 +79,7 @@ func TestProbeCommand(t *testing.T) {
 			case "/cm":
 				_, _ = w.Write([]byte(`{"StatusSTS":{"POWER":"ON"}}`))
 			default:
-				_, _ = w.Write([]byte(`{"id":"light-kauf_bulb"}`))
+				_, _ = w.Write([]byte(kaufEvents))
 			}
 		})
 		stdout, _, code := runForTest(t, probeEnvironment(t), "probe", address)
@@ -100,7 +102,7 @@ func TestProbeCommand(t *testing.T) {
 				}
 				return
 			}
-			answering("/light/kauf_bulb", `{"id":"light-kauf_bulb"}`)(w, r)
+			answering("/events", kaufEvents)(w, r)
 		})
 		stdout, _, code := runForTest(t, probeEnvironment(t), "probe", address)
 		requireEqual(t, code, 0)
@@ -156,7 +158,7 @@ func TestProbeCommand(t *testing.T) {
 	})
 
 	t.Run("json", func(t *testing.T) {
-		address := probeDevice(t, answering("/light/kauf_bulb", `{"id":"light-kauf_bulb"}`))
+		address := probeDevice(t, answering("/events", kaufEvents))
 		stdout, _, code := runForTest(t, probeEnvironment(t), "-o", "json", "probe", address)
 		requireEqual(t, code, 0)
 		var result map[string]string

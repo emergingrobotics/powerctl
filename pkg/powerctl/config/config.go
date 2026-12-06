@@ -47,7 +47,10 @@ type ControllerSpec struct {
 	PasswordEnv  string
 	URLScheme    string
 	Capabilities []string
-	Inline       bool
+	// Timeout overrides Defaults.Timeout for this controller's operations;
+	// zero means use the default.
+	Timeout time.Duration
+	Inline  bool
 }
 
 // Thing is a named controllable endpoint: a controller plus a channel.

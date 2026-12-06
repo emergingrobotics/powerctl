@@ -2,6 +2,7 @@ package kauf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -10,25 +11,20 @@ import (
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/internal/probesnippet"
 )
 
-// probeEntityID is the id ESPHome's web_server reports for the stock KAUF
-// light entity.
-const probeEntityID = "light-" + DefaultEntity
-
-// Probe asks for the stock light entity. Only the exact entity id counts, so
-// another ESPHome device is not mistaken for a KAUF bulb.
+// Probe recognizes a KAUF bulb by a kauf_bulb light entity in the ESPHome
+// event stream, so another ESPHome device is not mistaken for one and both
+// old and current firmware are covered.
 func (Driver) Probe(ctx context.Context, client *http.Client, address string) (powerctl.ProbeResult, error) {
-	var entity struct {
-		ID string `json:"id"`
-	}
 	controller := New(address, WithHTTPClient(client))
-	if err := controller.send(ctx, http.MethodGet, DefaultEntity, "", "", &entity); err != nil {
-		if httpx.IsForeignResponse(err) {
-			return powerctl.ProbeResult{}, fmt.Errorf("kauf %s: %w", address, powerctl.ErrNotRecognized)
-		}
-		return powerctl.ProbeResult{}, err
-	}
-	if entity.ID != probeEntityID {
+	entity, err := controller.discoverEntity(ctx)
+	if errors.Is(err, errNoLight) || httpx.IsForeignResponse(err) {
 		return powerctl.ProbeResult{}, fmt.Errorf("kauf %s: %w", address, powerctl.ErrNotRecognized)
 	}
-	return powerctl.ProbeResult{Type: TypeName, Snippet: probesnippet.Controller(TypeName, address)}, nil
+	if err != nil {
+		return powerctl.ProbeResult{}, err
+	}
+	// A comment, not a channel: discovery finds the entity again at run time,
+	// and a pinned channel would break when the bulb is replaced.
+	snippet := probesnippet.Controller(TypeName, address, probesnippet.Raw("# discovered entity", entity))
+	return powerctl.ProbeResult{Type: TypeName, Snippet: snippet}, nil
 }

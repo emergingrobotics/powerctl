@@ -47,6 +47,7 @@ type rawController struct {
 	PasswordEnv  string    `yaml:"password_env"`
 	URLScheme    string    `yaml:"url_scheme"`
 	Capabilities []string  `yaml:"capabilities"`
+	Timeout      string    `yaml:"timeout"`
 	Username     yaml.Node `yaml:"username"`
 	Password     yaml.Node `yaml:"password"`
 }
@@ -205,6 +206,11 @@ func checkController(name string, raw rawController) error {
 	if err := checkAddress(raw.Address); err != nil {
 		return fmt.Errorf("config: %q: address %q %w", name, raw.Address, err)
 	}
+	if raw.Timeout != "" {
+		if timeout, err := time.ParseDuration(raw.Timeout); err != nil || timeout <= 0 {
+			return fmt.Errorf("config: %q: timeout %q is not a positive duration", name, raw.Timeout)
+		}
+	}
 	return nil
 }
 
@@ -244,7 +250,12 @@ func checkAddress(address string) error {
 	return nil
 }
 
+// controllerSpec expects raw to have passed checkController.
 func controllerSpec(name string, raw rawController, inline bool) ControllerSpec {
+	var timeout time.Duration
+	if raw.Timeout != "" {
+		timeout, _ = time.ParseDuration(raw.Timeout)
+	}
 	return ControllerSpec{
 		Name:         name,
 		Type:         raw.Type,
@@ -254,6 +265,7 @@ func controllerSpec(name string, raw rawController, inline bool) ControllerSpec 
 		PasswordEnv:  raw.PasswordEnv,
 		URLScheme:    raw.URLScheme,
 		Capabilities: raw.Capabilities,
+		Timeout:      timeout,
 		Inline:       inline,
 	}
 }

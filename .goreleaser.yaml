@@ -1,3 +1,7 @@
+# GoReleaser v2 configuration. Rehearse a release with `make snapshot` (builds
+# everything into dist/ and publishes nothing); publish with `make release`.
+# `goreleaser check` reports the brews deprecation below as a failure; that is
+# expected and accepted.
 version: 2
 
 project_name: powerctl
@@ -19,11 +23,14 @@ builds:
       # No supported 32-bit ARM macOS exists.
       - goos: darwin
         goarch: arm
+    # The version is embedded from version/VERSION (package version), so no
+    # -X ldflags: every build, including go install, reports the same version.
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w
 
 archives:
   - id: pctl
+    ids: [pctl]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ if eq .Arch \"arm\" }}armv7{{ else }}{{ .Arch }}{{ end }}"
     files:
@@ -32,20 +39,62 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# A release takes its version from the vX.Y.Z tag at HEAD. A snapshot would take
+# it from the nearest tag, so `make snapshot` passes version/VERSION in
+# TOOL_VERSION instead; a Debian version must start with a digit.
+snapshot:
+  version_template: "{{ .Env.TOOL_VERSION }}-SNAPSHOT-{{ .ShortCommit }}"
+
 changelog:
   disable: true
 
-# goreleaser check reports `brews` as deprecated in favor of homebrew_casks,
-# which is macOS-focused. This project ships to Linux too, so the deprecation
-# is accepted.
+# CGO is off, so the binaries are static and the packages declare no library
+# dependencies: they install on any Debian or Ubuntu of their architecture.
+# The package is named powerctl (like the formula); it installs the pctl binary.
+# No license field: the repository has no LICENSE file yet.
+nfpms:
+  - id: powerctl
+    ids: [pctl]
+    package_name: powerctl
+    maintainer: "Greg Herlein <gherlein@herlein.com>"
+    homepage: "https://github.com/emergingrobotics/powerctl"
+    # First line is the Debian short description; the rest is the long one.
+    description: |-
+      Switch power and lights by friendly name
+      pctl switches Tasmota and Shelly plugs, Netgear PoE switch ports and KAUF
+      bulbs on, off and through power cycles, sets brightness and color, and runs
+      named group actions, with every device named once in a config file.
+    section: utils
+    priority: optional
+    formats:
+      - deb
+    bindir: /usr/bin
+    # The checkout's modes vary (0664 under a group-writable umask); packaged
+    # docs are 0644.
+    contents:
+      - src: README.md
+        dst: /usr/share/doc/powerctl/README.md
+        file_info:
+          mode: 0644
+
+# Publishes Formula/powerctl.rb to the tap on every tag. brews is deprecated in
+# favour of homebrew_casks, but casks are macOS-only and this tool is used on
+# Linux, so the formula route is kept. Without HOMEBREW_TAP_TOKEN set, make
+# release passes the GitHub token.
 brews:
   - name: powerctl
+    ids: [pctl]
     repository:
       owner: gherlein
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    # The tap keeps formulae in Formula/, which Homebrew prefers over the root;
+    # without this, GoReleaser writes a root copy that a stale Formula/ copy hides.
     directory: Formula
     homepage: https://github.com/emergingrobotics/powerctl
     description: Switch power and lights by friendly name on Tasmota, Shelly, KAUF and Netgear PoE devices
+    license: ""
     test: |
-      system "#{bin}/pctl", "version"
+      system bin/"pctl", "--version"
+    install: |
+      bin.install "pctl"

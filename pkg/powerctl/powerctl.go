@@ -50,7 +50,10 @@ type Manager struct {
 	loggerSupplied bool
 	concurrency    int
 	timeout        time.Duration
-	cacheDir       string
+	// timeoutForced is set by WithTimeout: an explicit timeout, such as the
+	// CLI's -t, overrides every controller's own timeout.
+	timeoutForced bool
+	cacheDir      string
 
 	controllersMutex sync.Mutex
 	controllers      map[string]Controller
@@ -87,7 +90,10 @@ func WithTimeout(timeout time.Duration) Option {
 	if timeout <= 0 {
 		panic(fmt.Sprintf("powerctl: timeout must be positive, got %s", timeout))
 	}
-	return func(m *Manager) { m.timeout = timeout }
+	return func(m *Manager) {
+		m.timeout = timeout
+		m.timeoutForced = true
+	}
 }
 
 func WithCacheDir(dir string) Option { return func(m *Manager) { m.cacheDir = dir } }
@@ -213,8 +219,19 @@ func (m *Manager) driverEnv(spec config.ControllerSpec) DriverEnv {
 		Clock:       m.clock,
 		Transition:  m.cfg.Defaults.Transition,
 		CacheDir:    m.driverCacheDir(spec.Type),
-		Timeout:     m.timeout,
+		Timeout:     m.timeoutFor(spec.Name),
 	}
+}
+
+// timeoutFor is the per-operation timeout for a controller: an explicit
+// WithTimeout, else the controller's own timeout, else the default.
+func (m *Manager) timeoutFor(controller string) time.Duration {
+	if !m.timeoutForced {
+		if spec, found := m.cfg.Controllers[controller]; found && spec.Timeout > 0 {
+			return spec.Timeout
+		}
+	}
+	return m.timeout
 }
 
 // driverCacheDir resolves lazily because an unavailable user cache directory
@@ -258,6 +275,14 @@ func sortedKeys[V any](entries map[string]V) []string {
 }
 
 func locationOf(spec config.ControllerSpec, channel string) string {
+	// A driver may leave the channel empty when the device has one entity it
+	// finds itself, so there is nothing to append.
+	if channel == "" {
+		if spec.Inline {
+			return fmt.Sprintf("%s@%s", spec.Type, spec.Address)
+		}
+		return spec.Name
+	}
 	if spec.Inline {
 		return fmt.Sprintf("%s@%s/%s", spec.Type, spec.Address, channel)
 	}

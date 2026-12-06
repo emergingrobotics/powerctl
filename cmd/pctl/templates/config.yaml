@@ -79,7 +79,7 @@ things:
   desk-lamp:
     type: kauf
     address: 192.168.1.60
-    channel: kauf_bulb         # ESPHome light entity id (default kauf_bulb)
+    channel: kauf_bulb         # optional ESPHome light entity; found via /events when omitted
     default_on:                # state applied by a bare "on"
       level: half
       color: warm

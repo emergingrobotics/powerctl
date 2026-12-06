@@ -13,6 +13,7 @@ import (
 	"github.com/emergingrobotics/powerctl/pkg/powerctl"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/config"
 	"github.com/emergingrobotics/powerctl/pkg/powerctl/credentials"
+	"github.com/emergingrobotics/powerctl/version"
 )
 
 // Exit codes from VISION.md section 6.5.
@@ -24,8 +25,6 @@ const (
 )
 
 const cacheDirectoryName = "pctl"
-
-var version = "dev"
 
 // Environment is everything run needs from the process, injectable for tests.
 type Environment struct {
@@ -82,6 +81,8 @@ func commandTable() []command {
 		{name: "probe", summary: "identify a device at an address and print a config snippet", run: func(ctx context.Context, a *app, words []string) int { return a.cmdProbe(ctx, words) }},
 		{name: "completion", summary: "print a bash, zsh or fish completion script", run: func(_ context.Context, a *app, words []string) int { return a.cmdCompletion(words) }},
 		{name: "levels", summary: "list named brightness levels", run: func(_ context.Context, a *app, _ []string) int { return a.cmdLevels() }},
+		{name: installSkillCommand, summary: "install pctl's agent skill into the skills store ([--dir DIR] [-f])", run: skillCommandFromTable(installSkillCommand)},
+		{name: printSkillCommand, summary: "print pctl's agent skill (SKILL.md) to stdout", run: skillCommandFromTable(printSkillCommand)},
 	}
 }
 
@@ -108,6 +109,16 @@ func findCommand(words []string) (command, []string, bool) {
 func run(ctx context.Context, args []string, env Environment) int {
 	if len(args) > 0 && args[0] == hiddenCompleteCommand {
 		return runHiddenComplete(args[1:], env)
+	}
+	if code, handled := runSkillCommand(args, env); handled {
+		return code
+	}
+	// --version prints the bare X.Y.Z, as release tooling (the Homebrew
+	// formula test, status scripts) expects; `pctl version` keeps its
+	// "pctl X.Y.Z" and JSON forms. -v is --verbose, so there is no short form.
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Fprintln(env.Stdout, version.Version)
+		return ExitOK
 	}
 	options, words, err := parseArgs(args)
 	if err != nil {
@@ -196,7 +207,7 @@ func (a *app) loadManager() (*powerctl.Manager, error) {
 }
 
 func runVersion(_ context.Context, a *app, _ []string) error {
-	return a.printer.Query(fmt.Sprintf("pctl %s\n", version), map[string]string{"version": version})
+	return a.printer.Query(fmt.Sprintf("pctl %s\n", version.Version), map[string]string{"version": version.Version})
 }
 
 func runConfigPath(_ context.Context, a *app, _ []string) error {
@@ -266,6 +277,7 @@ Global flags:
   -v, --verbose           log requests (credentials redacted)
   -q, --quiet             print nothing on success
   -h, --help              print this help
+  --version               print the bare version (X.Y.Z) and exit
 
 Exit codes:
   0  every target succeeded

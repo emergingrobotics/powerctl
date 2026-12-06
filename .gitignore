@@ -9,3 +9,6 @@ dist/
 coverage.txt
 coverage.html
 vendor/
+
+# Release .deb files downloaded into the checkout
+*.deb

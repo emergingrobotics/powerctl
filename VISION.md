@@ -164,6 +164,7 @@ controllers:
     type: netgear
     address: tswitch16.lab
     password_env: NETGEAR_PASSWORD_TSWITCH16
+    timeout: 20s          # optional; overrides defaults.timeout for this controller (-t overrides both)
 
   shelly-dgx2:
     type: shelly
@@ -212,7 +213,7 @@ things:
   desk-lamp:
     type: kauf                 # inline controller
     address: 192.168.1.60
-    channel: kauf_bulb         # ESPHome light entity id (default kauf_bulb)
+    channel: kauf_bulb         # optional ESPHome light entity; found via /events when omitted
     default_on:                # optional: state applied by a bare "on"
       level: half
       color: warm
@@ -603,8 +604,8 @@ The library can also be used without a config file. The program builds controlle
   - `POST /light/<id>/turn_on?brightness=0-255&r=&g=&b=&color_temp=<mireds>&transition=<s>`
   - `POST /light/<id>/turn_off`, `POST /light/<id>/toggle`
   - `GET /light/<id>` for state (JSON)
-- The channel identifies the light entity (object id or name, per `url_scheme`). It defaults to `kauf_bulb`, the stock KAUF firmware's entity, and can be overridden for bulbs with custom ESPHome configs.
-- **URL scheme.** ESPHome has addressed web_server REST entities in two ways: by object id (`/light/kauf_bulb/...`, as used by stock KAUF firmware) and, in newer releases, by entity name. Both are supported. A per-thing `url_scheme: object_id | name` selects one, defaulting to the scheme the stock KAUF firmware uses. With `name`, `channel` holds the entity name and is URL-encoded.
+- The channel identifies the light entity (object id or name, per `url_scheme`) and is optional. Without it the driver discovers the entity on first use: it reads the ESPHome Server-Sent Events stream (`GET /events`, bounded, never read to the end) and picks the first `state` event whose id is `light-kauf_bulb` or starts with `light-kauf_bulb_`. Current KAUF firmware names the light after the bulb (`kauf_bulb_595cba`) and also exposes auxiliary lights ("Warm RGB", "Cold RGB") that discovery skips; old firmware uses plain `kauf_bulb`. The result is cached per controller and used with the object-id URL scheme. A failed discovery is retried on the next call, and the error says to set `channel` explicitly. Set `channel` for bulbs with custom ESPHome configs; an explicit channel does no discovery. `pctl probe` recognizes a bulb by the same discovery.
+- **URL scheme.** ESPHome has addressed web_server REST entities in two ways: by object id (`/light/kauf_bulb_595cba/...`, as used by stock KAUF firmware) and, in newer releases, by entity name. Both are supported. A per-thing `url_scheme: object_id | name` selects one, defaulting to the scheme the stock KAUF firmware uses. With `name`, `channel` is required, holds the entity name and is URL-encoded, because discovery yields an object id.
 - Optional HTTP basic auth if `web_server` has auth configured, read from `username_env` / `password_env`.
 - Capabilities: `Switcher`, `Dimmer`, `Colorer`, `ColorTemperer`, and transitions.
 - The ESPHome native API (protobuf over TCP) is deliberately not used in v1. REST needs no API keys or encryption setup and is enough for this job.
