@@ -51,13 +51,13 @@ changelog:
 # CGO is off, so the binaries are static and the packages declare no library
 # dependencies: they install on any Debian or Ubuntu of their architecture.
 # The package is named powerctl (like the formula); it installs the pctl binary.
-# No license field: the repository has no LICENSE file yet.
 nfpms:
   - id: powerctl
     ids: [pctl]
     package_name: powerctl
     maintainer: "Greg Herlein <gherlein@herlein.com>"
     homepage: "https://github.com/emergingrobotics/powerctl"
+    license: MIT
     # First line is the Debian short description; the rest is the long one.
     description: |-
       Switch power and lights by friendly name
@@ -93,7 +93,7 @@ brews:
     directory: Formula
     homepage: https://github.com/emergingrobotics/powerctl
     description: Switch power and lights by friendly name on Tasmota, Shelly, KAUF and Netgear PoE devices
-    license: ""
+    license: "MIT"
     test: |
       system bin/"pctl", "--version"
     install: |
